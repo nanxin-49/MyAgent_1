@@ -307,3 +307,14 @@
 - **修复**：只替换主机名，端口与凭据沿用 `REDIS_URL`（无端口时回退 6379）；Memory live 测试的 Chroma 端口改为 `CHROMA_PORT`（默认 8001）。
 - **验证**：本机真实 Redis 16379 + Chroma 8001 下 H4-1 live **2 passed**、H4-2 live **7 passed**、Memory live **1 passed**、Chroma HTTP **2 passed**；新增 `tests/test_live_test_helpers.py` **4 passed**；全量 `pytest` **800 passed / 12 skipped**。
 - **限制**：仍要求本机 Redis/Chroma 可用并设置 `REDIS_URL`；CI 默认不跑这些 live 测试。
+
+## 2026-11-14 — H5-4 简历与面试材料
+
+- **产出**：`docs/interview/` 下 7 个文件——`README.md`（索引 + 统一口径 + 禁止表述 + 证据层级）、`resume-bullets.md`（第 0 节项目总述：简历项目块 5 行/2 行、90 秒口述版、四条线衔接句；其后是 Harness / 评测框架 / Agent 行为 / 工程化四条主线 + 3 条备选，逐条附「数字 / 出处 / 口径」）、`stories/01`~`05`（问题 → 根因 → 取舍 → 修复 → 证据 → 限制 + 代码位置 + 30 秒版）、`faq.md`（15 条追问，含为什么不用多 Agent / 不加意图识别 / 不用 LangGraph）。
+- **修正**：`docs/interview/README.md` 原把 83.33% 写成“180 条评测集的一次运行结果”，实际是 300 case-runs（180 全量 + 关键路径 60 条 ×2 额外），180 条全量本身是 79.44%。
+- **口径**：所有数字取自 `docs/reports/`、`evaluation/reports/` 与只读归档（N01/N05/A02）；**本轮 0 次真实模型调用**。确定性层与真实模型层不混写。
+- **诚实边界**：负结果照写——`loop_control` 在 180 条集上无可观察贡献、H2-5 语义检索未赢 B0（生产未切换）、复合真实模型 11/24；未做 LangGraph / 多 Agent 迁移对比，材料中明确标注“没有做”。
+- **验证**：全量 `pytest` **800 passed / 12 skipped**（HEAD `ebd8478`）；Node **12 passed**；`git diff --check` 通过。
+- **限制**：故事里的行号对应 `ebd8478`，后续重构会漂移；FAQ 第 15 条“个人贡献”按“一个人推进 + AI 结对写代码”如实写，用户实际分工不同需本人改写。
+- **报告**：`docs/reports/H5-4.md`。
+- **状态**：H5-4 `todo → verify`。
