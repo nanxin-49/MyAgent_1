@@ -34,10 +34,12 @@ class RecordingMemory(EmptyMemory):
 
 
 def _redis_url() -> str:
+    """Loopback host, but keep the configured port/credentials."""
     configured = urlsplit(os.environ["REDIS_URL"])
     auth = (configured.netloc.rsplit("@", 1)[0] + "@"
             if "@" in configured.netloc else "")
-    return urlunsplit((configured.scheme, f"{auth}127.0.0.1:6379",
+    port = configured.port or 6379
+    return urlunsplit((configured.scheme, f"{auth}127.0.0.1:{port}",
                        configured.path, configured.query, configured.fragment))
 
 

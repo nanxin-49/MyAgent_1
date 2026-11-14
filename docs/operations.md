@@ -102,7 +102,15 @@ node --test tests/demo_ui.test.cjs
 git diff --check
 ```
 
-真实 Redis/Chroma 测试是 opt-in：`CARTCARE_TEST_LIVE_MEMORY=1` / `CARTCARE_TEST_LIVE_ACTIONS=1`，需要 `REDIS_URL`；真实 Chroma RAG 见 `tests/test_rag_http_integration.py`。
+真实 Redis/Chroma 测试是 opt-in：`CARTCARE_TEST_LIVE_MEMORY=1` / `CARTCARE_TEST_LIVE_ACTIONS=1`，需要 `REDIS_URL`；真实 Chroma RAG 见 `tests/test_rag_http_integration.py`（`CARTCARE_RUN_CHROMA_HTTP_TEST=1`，`CHROMA_PORT` 默认 8001）。
+
+这些 live 测试会把主机名换成 `127.0.0.1`，但**沿用 `REDIS_URL` 里的端口和密码**，所以 Redis 跑在 16379 时直接这样跑即可（以本机 demo 栈为例）：
+
+```bash
+export REDIS_URL='redis://:cartcare123@127.0.0.1:16379/0'
+CARTCARE_TEST_LIVE_ACTIONS=1 uv run python -m pytest -q tests/test_h4_1_live_persistence.py tests/test_h4_2_live_crash.py
+CARTCARE_TEST_LIVE_MEMORY=1 CHROMA_PORT=8001 uv run python -m pytest -q tests/test_memory_live_services.py
+```
 
 ## Docker 常见问题
 

@@ -300,3 +300,10 @@
 - **修正**：原页面把 `order_status_not_cancellable` 的 Policy 拒绝写成“越权被拦截”。越权只由 fixture 测试覆盖；页面与 H5-3 REPORT 已改正。
 - **验证**：`tests/test_demo_evidence_page.py` **4 passed**；全量 `pytest` **796 passed / 12 skipped**；Node **12 passed**。
 - **限制**：页面是录制快照（2026-11-06 的两次真实请求），不新增真实模型调用。
+
+## 2026-11-13 — 修复 opt-in live 测试写死 Redis 端口
+
+- **问题**：`tests/test_h4_1_live_persistence.py`、`test_h4_2_live_crash.py`、`test_memory_live_services.py` 把地址重写成 `127.0.0.1:6379` 时连端口一起写死，而 demo 栈的 Redis 在 16379（Windows 排除 6379），导致 H4-1/H4-2/H4-3/H5-1 的 live 证据在本机无法复现：`ConnectionError: Error 10061 connecting to 127.0.0.1:6379`。
+- **修复**：只替换主机名，端口与凭据沿用 `REDIS_URL`（无端口时回退 6379）；Memory live 测试的 Chroma 端口改为 `CHROMA_PORT`（默认 8001）。
+- **验证**：本机真实 Redis 16379 + Chroma 8001 下 H4-1 live **2 passed**、H4-2 live **7 passed**、Memory live **1 passed**、Chroma HTTP **2 passed**；新增 `tests/test_live_test_helpers.py` **4 passed**；全量 `pytest` **800 passed / 12 skipped**。
+- **限制**：仍要求本机 Redis/Chroma 可用并设置 `REDIS_URL`；CI 默认不跑这些 live 测试。
