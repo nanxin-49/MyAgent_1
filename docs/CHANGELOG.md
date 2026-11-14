@@ -293,3 +293,10 @@
 - **验证**：全量 `pytest` **792 passed / 12 skipped**；H3-4 **26 passed**；H5-3 **7 passed**；Node **12 passed**；`docker compose config`、`git diff --check` 通过。
 - **限制**：不录屏；回答偏后台语言未排期；app 容器未重建；H5-3 产物未提交。
 - **状态**：H5-3 `todo → verify`。
+
+## 2026-11-13 — Demo 证据页改为单文件自包含
+
+- **重做**：`docs/demo-evidence/index.html` 由 `demo/build_demo_evidence.py` 从 `traces.json` / `smoke-*.json` 原生渲染对话、Action 卡片、citation 和按步 Trace；4 张截图压缩后以 data URI 内嵌，不再外链 `assets/` 下的独立图片，也不再按 1500px 裁剪长截图。
+- **修正**：原页面把 `order_status_not_cancellable` 的 Policy 拒绝写成“越权被拦截”。越权只由 fixture 测试覆盖；页面与 H5-3 REPORT 已改正。
+- **验证**：`tests/test_demo_evidence_page.py` **4 passed**；全量 `pytest` **796 passed / 12 skipped**；Node **12 passed**。
+- **限制**：页面是录制快照（2026-11-06 的两次真实请求），不新增真实模型调用。
