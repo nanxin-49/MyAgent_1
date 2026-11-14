@@ -301,6 +301,23 @@ class ChatRequest(BaseModel):
     handoff_key: Optional[str] = Field(default=None, min_length=1, max_length=128)
 
 
+class ToolCallRequest(BaseModel):
+    """H6-1 bridge: identity comes from the server Principal, never from the body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool: str = Field(min_length=1, max_length=64)
+    args: Dict[str, Any] = Field(default_factory=dict)
+
+
+# Tools the external MCP gateway may call. Helpers and internal probes stay unexposed.
+MCP_BRIDGE_TOOLS = frozenset({
+    "get_product", "get_order", "get_shipment", "check_inventory", "get_refund_status",
+    "search_knowledge_base",
+    "request_refund", "request_cancel_order", "request_handoff",
+})
+
+
 class ChatResponse(BaseModel):
     conv_id:     str
     request_id:  str = ""
@@ -583,6 +600,45 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
         warning_codes=warning_codes,
         handoff=result.handoff,
     )
+
+
+@app.post("/internal/tool-call", tags=["MCP"])
+async def internal_tool_call(body: ToolCallRequest, principal: Principal = Depends(require_admin)):
+    """Narrow bridge for the external MCP gateway (H6-1).
+
+    Identity is the server-verified Principal; the request body cannot name a customer.
+    Tools execute through the same contract, Policy and ActionService as the Agent path,
+    so write tools still pause for approval and never execute here.
+    """
+    if _orchestrator is None:
+        raise HTTPException(503, "服务未就绪")
+    if principal.customer_id is None:
+        raise HTTPException(403, {"error_code": "customer_identity_required",
+                                  "message": "MCP 桥接需要客户身份"})
+    if body.tool not in MCP_BRIDGE_TOOLS:
+        raise HTTPException(403, {"error_code": "tool_not_exposed",
+                                  "message": "该工具未通过 MCP 桥接开放"})
+    tools = _orchestrator.make_agent().get_tools()
+    spec = tools.get(body.tool)
+    if spec is None:
+        raise HTTPException(404, {"error_code": "tool_not_found", "message": "工具不存在"})
+
+    from agents.agent_orchestrator import Request as OrcRequest
+    from core.tool_contract import execute_tool
+
+    request = OrcRequest(request_id=f"mcp-{uuid.uuid4().hex[:12]}",
+                         message="", user_id=principal.customer_id,
+                         conv_id=f"mcp-{uuid.uuid4().hex[:8]}", principal=principal)
+    execution = await execute_tool(spec, body.args, lambda: spec.handler(request, body.args))
+    return {
+        "tool": body.tool,
+        "risk_level": spec.risk_level.value,
+        "success": execution.success,
+        "error_code": execution.error_code,
+        "retryable": execution.retryable,
+        "suggested_action": execution.suggested_action,
+        "result": execution.agent_payload(),
+    }
 
 
 @app.get("/handoffs/{handoff_id}", tags=["Handoff"])

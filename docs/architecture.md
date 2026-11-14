@@ -62,6 +62,11 @@ Harness 组件开关只在隔离评测环境中关闭；线上 `/chat` 不暴露
 - 确定性代码负责退款/取消资格、金额限制、权限、归属、状态转换、幂等、风险门控和审批。
 - 不可协商的业务规则不只写在 Prompt 里；退款/取消必须经过 PolicyEngine，危险动作必须经过 ActionService。
 
+### 外部 MCP 接入
+
+- 标准 MCP 走独立网关 `mcp_server/`（官方 SDK、独立 venv），通过 `POST /internal/tool-call` 调现有工具；主 venv 不引入官方 SDK，避免与自研 `mcp/` 包名冲突。
+- 风险分级随工具描述下发，但真正的 Policy、归属与审批仍在服务端；网关自身没有执行权。详见 [MCP 接入](mcp-integration.md)。
+
 ### 单 Agent + 工具
 
 - 保持单 Agent + 工具，不重建多 Agent，不引入独立 Planner，不在主链路前加独立意图分类。

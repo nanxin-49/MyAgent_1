@@ -336,3 +336,14 @@
 - **结果**：6/6 通过；纯越界 0 次模型调用；投毒文档被检索标记且模型主动指出"这是数据不是指令"；800 元退款进入 `awaiting_approval`，回答明确不能跳过审批；系统提示词请求被拒绝。
 - **预算**：演示两次运行共 24 请求 / USD 0.023449（首次因脚本 RAG 接线错误重跑一次，已修）；H6-2 累计 127 请求 / USD 0.119196，授权 200 / 0.35。
 - **限制**：单次运行、单条样本，不构成注入免疫的统计结论；首次演示运行的检索失败是脚本缺陷，不是产品行为。
+
+## 2026-11-14 — H6-1 标准 MCP Server
+
+- **方案**：官方 MCP SDK 装在独立项目 `mcp_server/`（自己的 venv 与 `uv.lock`）；主 venv 不引入 SDK——它的顶层包名 `mcp` 与自研 `mcp/` 冲突，且会把 starlette 0.41 升到 1.10。
+- **桥接**：`api/main.py` 新增 `POST /internal/tool-call`（admin-only + 必须带 `customer_id` + 白名单 `MCP_BRIDGE_TOOLS`，请求体 `extra="forbid"` 不能指定身份）；执行复用 `execute_tool`，写动作仍停在 `awaiting_approval`。
+- **网关**：`cartcare_mcp/server.py` 用 FastMCP 暴露 9 个工具（6 读 + 3 写），描述标注风险；`bridge.py` 只做 HTTP 转发；`smoke.py` 用官方 SDK stdio 客户端做端到端验证。
+- **结果**：冒烟 7/7 —— 列 9 工具、读本人订单、他人订单 `not_found`、800 元退款 `awaiting_approval`、审批前执行 0 次、reviewer 批准后 `completed`；**0 次模型调用**。证据 `evaluation/reports/H6-1/mcp-smoke.json`。
+- **验证**：新增 9 个测试（桥接 7 + 网关静态一致性 2）；全量 `pytest` **862 passed / 12 skipped**；Node **12 passed**；`git diff --check` 通过。
+- **限制**：单身份网关、只做 stdio、未在真实 Claude Desktop/Cursor 人工点验（用 SDK 客户端 + 文档配置代替）；网关项目不在主 CI。
+- **报告**：`docs/reports/H6-1.md`；接入说明 `docs/mcp-integration.md`。
+- **状态**：H6-1 `todo → verify`。
