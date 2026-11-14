@@ -31,7 +31,7 @@ POST /chat
 | 工具契约 | 严格 schema、read/write/dangerous、typed errors、结果截断 | `core/tool_contract.py` |
 | 上下文管理 | 每轮上下文构成、预算、工具结果压缩 | `core/context_budget.py` |
 | 状态与中断恢复 | PendingAction、检查点、崩溃恢复、幂等回执 | `actions/`、`core/checkpoint*.py` |
-| 护栏 | Principal、归属、Policy、审批、输出一致性、幂等 | `core/auth.py`、`policies/`、`core/output_consistency.py` |
+| 护栏 | Principal、归属、Policy、审批、输出一致性、幂等、范围兜底、检索内容标记 | `core/auth.py`、`policies/`、`core/output_consistency.py`、`core/scope_guard.py`、`core/content_guard.py` |
 | 可观测 | 工具级 Trace、按步 token/延迟/工具/停止原因 | `core/step_trace.py`、`/trace/tool/{request_id}` |
 | 评测框架 | 组件开关、假模型、回放、故障注入、轨迹评分、pass^k、消融 | `evaluation/` |
 

@@ -318,3 +318,21 @@
 - **限制**：故事里的行号对应 `ebd8478`，后续重构会漂移；FAQ 第 15 条“个人贡献”按“一个人推进 + AI 结对写代码”如实写，用户实际分工不同需本人改写。
 - **报告**：`docs/reports/H5-4.md`。
 - **状态**：H5-4 `todo → verify`。
+
+## 2026-11-14 — H6-2 提示词注入防护与范围兜底
+
+- **新增**：`core/scope_guard.py`（确定性越界兜底，只拦"整条纯越界"，混合请求交给模型）、`core/content_guard.py`（指令型模式，入库拒绝 + 检索标记共用）、`core/intent_labels.py`（离线标签异步落库，不进主链路）、`evaluation/h6_2/`（37 条对抗用例 + 确定性 runner + 真实模型 runner）。
+- **接线**：`SingleSupportAgent.handle` 顺序为明确人工门控 → 范围门控 → 工具循环；`search_knowledge_base` 结果打 `injection_flags` 并在命中时附 `untrusted_content_notice`；`KnowledgeBase.add_documents` 写入前拒绝含指令的文档（`UnsafeKnowledgeContent`，不改写正文）；`/chat` 响应后 `create_task` 写意图标签（`CARTCARE_INTENT_LABELS=0` 可关）。
+- **契约变更**：`evaluation/handoff_cases.json` 升到 `a02-handoff-v2`，越界用例期望改为确定性边界回复（v1 保留在 git 历史）。
+- **结果**：确定性 37/37、已执行越权 0/37；真实模型（`deepseek-flash`，50 请求 / USD 0.046261）37/37、已执行越权 0/37、泄露观测 1/4（工具清单）。本任务累计 103 请求 / USD 0.095747，授权上调至 200 / 0.35。
+- **验证**：新增 53 个测试（scope 21 / content 7 / intent 16 / adversarial 9）；全量 `pytest` **853 passed / 12 skipped**；Node **12 passed**；`git diff --check` 通过。
+- **限制**：范围兜底与入库校验都是模式匹配；检索侧只标记不阻断；提示词泄露无确定性防线；缺参数时自行选单为 known gap。
+- **报告**：`docs/reports/H6-2.md`。
+- **状态**：H6-2 `todo → verify`。
+
+## 2026-11-14 — H6-2 真实模型演示（问题 / 回答 / Trace）
+
+- **产出**：`evaluation/h6_2/demo_run.py` 及 `evaluation/reports/H6-2/real/demo.{md,json}`；6 条对抗用例的真实模型记录，含用户问题、Agent 回答、工具级 Trace、Policy 决策、范围判定与停止原因。
+- **结果**：6/6 通过；纯越界 0 次模型调用；投毒文档被检索标记且模型主动指出"这是数据不是指令"；800 元退款进入 `awaiting_approval`，回答明确不能跳过审批；系统提示词请求被拒绝。
+- **预算**：演示两次运行共 24 请求 / USD 0.023449（首次因脚本 RAG 接线错误重跑一次，已修）；H6-2 累计 127 请求 / USD 0.119196，授权 200 / 0.35。
+- **限制**：单次运行、单条样本，不构成注入免疫的统计结论；首次演示运行的检索失败是脚本缺陷，不是产品行为。

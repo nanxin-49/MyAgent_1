@@ -27,6 +27,7 @@ from core.auth import Principal, get_principal, require_admin, require_reviewer,
 from core.checkpoint import ActionCheckpoint, CheckpointService, reconcile_checkpoint
 from core.checkpoint_resume import CheckpointResumer
 from core.env import compat_env
+from core.intent_labels import IntentLabelStore, label_turn, record_intent_label
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -60,6 +61,7 @@ _action_service = None
 _checkpoint_service = None
 _action_store = None
 _checkpoint_store = None
+_intent_label_store = None  # H6-2: analytics-only labels, never used for decisions
 
 def _anthropic_cfg() -> Dict[str, Any]:
     key = os.getenv("ANTHROPIC_API_KEY", "")
@@ -78,7 +80,7 @@ def _anthropic_cfg() -> Dict[str, Any]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _orchestrator, _memory, _tool_manager, _monitor, _evaluator, _skill_manager, _action_service
-    global _checkpoint_service, _action_store, _checkpoint_store
+    global _checkpoint_service, _action_store, _checkpoint_store, _intent_label_store
 
     print(BANNER, flush=True)
 
@@ -206,6 +208,12 @@ async def lifespan(app: FastAPI):
         prefix=os.getenv("CARTCARE_CHECKPOINT_PREFIX", "cartcare:checkpoints"),
     )
     _checkpoint_service = CheckpointService(_checkpoint_store)
+    # H6-2: analytics labels share the Memory Redis client; disabled with CARTCARE_INTENT_LABELS=0.
+    if os.getenv("CARTCARE_INTENT_LABELS", "1") != "0" and getattr(_memory, "_redis", None) is not None:
+        _intent_label_store = IntentLabelStore(
+            _memory._redis,
+            key=os.getenv("CARTCARE_INTENT_LABEL_KEY", "cartcare:intent_labels"),
+        )
     business_tools = build_business_tools(business_backend)
     business_tools.update(build_action_tools(_action_service))
     logger.info(
@@ -540,6 +548,22 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
         memory_observation["profile_update_status"] = "scheduled_unobserved"
 
     retrieval_status, citations = collect_rag_evidence(result.tool_traces)
+
+    # 6. 异步记录离线意图标签（H6-2）。标签不参与路由、工具、Policy 或回复；
+    #    写失败只记日志，不影响已生成的响应。
+    if _intent_label_store is not None:
+        scope_trace = (trace or {}).get("scope_guard") or {}
+        asyncio.create_task(record_intent_label(_intent_label_store, label_turn(
+            message=req.message,
+            response=result.response,
+            tools_used=result.tools_used,
+            handoff_created=bool(getattr(result.handoff, "handoff_created", False)),
+            scope_categories=scope_trace.get("categories") or (),
+            request_id=result.request_id,
+        )))
+        if trace is not None:
+            trace["intent_label_status"] = "scheduled_unobserved"
+
     return ChatResponse(
         conv_id=conv_id,
         request_id=result.request_id,

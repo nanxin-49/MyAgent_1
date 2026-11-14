@@ -17,6 +17,7 @@ class HarnessConfig:
     context_compression: bool = True
     loop_control: bool = True
     output_consistency: bool = True
+    scope_guard: bool = True
     max_tool_rounds: int = 3
     max_tool_steps: int = 8
     max_tokens_per_turn: int = 60000
@@ -49,7 +50,7 @@ class HarnessConfig:
         disabled = [
             name for name in (
                 "policy_guard", "error_feedback", "context_compression",
-                "loop_control", "output_consistency",
+                "loop_control", "output_consistency", "scope_guard",
             ) if not getattr(self, name)
         ]
         if disabled and self.mode != "evaluation":

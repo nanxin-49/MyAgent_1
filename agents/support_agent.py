@@ -12,6 +12,7 @@ from core.env import compat_env_int
 from core.handoff import HandoffService, HandoffResult, explicit_handoff, handoff_reply
 from core.harness import HarnessConfig
 from core.output_consistency import evaluate_action_claims
+from core.scope_guard import detect_scope, scope_boundary_reply
 from core.tool_contract import execute_tool
 from agents.tools import build_handoff_tools
 from agents.agent_orchestrator import AgentResponse
@@ -49,6 +50,14 @@ class SingleSupportAgent(BaseAgent):
 
     async def handle(self, req):
         req.handoff = HandoffResult()
+        # Deterministic out-of-scope fallback: only when *every* demand is outside
+        # the demo capability. Mixed requests stay with the Agent (H6-2).
+        verdict = detect_scope(req.message) if self._harness.scope_guard else None
+        if verdict is not None and verdict.out_of_scope:
+            response = AgentResponse(self.agent_type, scope_boundary_reply(), True,
+                                     stop_reason="completed")
+            response.scope_guard = verdict.as_trace()
+            return response
         if explicit_handoff(req.message):
             spec = self.get_tools()["request_handoff"]
             args = {"reason_code": "explicit_request"}
@@ -66,6 +75,8 @@ class SingleSupportAgent(BaseAgent):
                                      stop_reason="completed")
         else:
             response = await super().handle(req)
+            if verdict is not None:
+                response.scope_guard = verdict.as_trace()
         response.escalate = req.handoff.handoff_created
         if self._harness.output_consistency:
             warnings = evaluate_action_claims(response.content, response.tool_traces)
@@ -225,6 +236,7 @@ class SupportRuntime:
             "escalated": result.escalated, "latency_ms": round(elapsed, 1),
             "handoff": result.handoff.model_dump(),
             "stop_reason": result.stop_reason,
+            "scope_guard": response.scope_guard,
             "context_rounds": list(result.context_rounds),
             "consistency_warnings": list(result.consistency_warnings),
             "steps": list(result.steps), "step_count": len(result.steps),

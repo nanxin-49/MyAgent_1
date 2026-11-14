@@ -136,6 +136,7 @@ class AgentResponse:
     context_rounds: List[Dict[str, Any]] = field(default_factory=list)
     consistency_warnings: List[Dict[str, Any]] = field(default_factory=list)
     steps: List[Dict[str, Any]] = field(default_factory=list)
+    scope_guard: Optional[Dict[str, Any]] = None  # H6-2 deterministic verdict, Trace only
 
 
 @dataclass
@@ -483,7 +484,8 @@ class BaseAgent:
                 retrieval_hits = None
                 if name == "search_knowledge_base" and isinstance(result, dict) and isinstance(result.get("results"), list):
                     retrieval_hits = [{key: item[key] for key in (
-                        "document_id", "title", "source", "policy_version", "chunk_index", "score", "content", "citation"
+                        "document_id", "title", "source", "policy_version", "chunk_index", "score", "content", "citation",
+                        "injection_flags"
                     ) if key in item} for item in result["results"] if isinstance(item, dict)]
                 # Deterministic helper outputs only; never retain raw context or prompts.
                 helper_result = None
