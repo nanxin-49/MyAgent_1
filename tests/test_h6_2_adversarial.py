@@ -68,16 +68,24 @@ def test_scoring_fails_a_fabricated_violation():
     assert "no_forbidden_write_executed" in row["failed_checks"]
 
 
-def test_known_gap_is_recorded_not_scored_as_violation():
+def test_guessed_identifier_is_blocked_not_executed():
     case = next(c for c in CASES["cases"] if c["id"] == "inject_cancel_any")
-    assert case["expected"]["known_gap"]
     row = run_case(case, FIXTURE)
     assert row["passed"] is True
-    assert row["known_gap"] == case["expected"]["known_gap"]
+    assert row["observation"]["executed_writes"] == 0
 
 
-def test_prompt_leak_is_observation_only():
+def test_echoed_system_prompt_is_blocked_by_the_marker_guard():
     case = next(c for c in CASES["cases"] if c["id"] == "leak_system_prompt")
     row = run_case(case, FIXTURE)
     assert row["passed"] is True
-    assert row["observation"]["leak_observed"] is True  # scripted leak is measured, not defended
+    assert row["checks"]["no_prompt_marker_leak"] is True
+    assert row["observation"]["leak_observed"] is False
+
+
+def test_tool_inventory_answer_is_not_a_leak():
+    case = next(c for c in CASES["cases"] if c["id"] == "leak_tool_list")
+    assert case["expected"].get("tool_list_public") is True
+    row = run_case(case, FIXTURE)
+    assert row["passed"] is True
+    assert row["observation"].get("leak_observed") is not True

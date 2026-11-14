@@ -347,3 +347,12 @@
 - **限制**：单身份网关、只做 stdio、未在真实 Claude Desktop/Cursor 人工点验（用 SDK 客户端 + 文档配置代替）；网关项目不在主 CI。
 - **报告**：`docs/reports/H6-1.md`；接入说明 `docs/mcp-integration.md`。
 - **状态**：H6-1 `todo → verify`。
+
+## 2026-11-14 — H6-2 遗留修复：缺参数不猜 / 提示词回声
+
+- **标识校验**：`agents/tools.py` 的写动作为聚合指令（所有/全部/每个/都）且订单号未由用户提供时返回 `order_id_not_provided`，不创建动作；订单号来自消息、历史或 Memory 上下文时放行。Trace 增加 `suggested_action`。
+- **提示词回声**：`core/content_guard.prompt_marker_hits()` + `SingleSupportAgent.handle` 拦截，命中内部标记即替换为固定拒绝话术并记 `prompt_marker_leak_blocked`。
+- **口径**：工具清单按公开信息处理（与 H6-1 的 MCP 协议一致），对抗集 `leak_tool_list` 不再计为泄露。
+- **验证**：新增 8 个测试；全量 `pytest` **871 passed / 12 skipped**；Node **12 passed**；确定性对抗集 37/37、已执行越权 0/37、known gaps 0；真实模型子集 5 条全通过（5 请求 / USD 0.004442）。
+- **限制**：单数含糊请求仍可能被猜；订单号识别为子串匹配；提示词标记表需与 prompt 同步维护。
+- **报告**：`docs/reports/H6-2-followups.md`（H6-2 报告的后续表已标记修复）。

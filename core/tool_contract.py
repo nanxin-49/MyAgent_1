@@ -78,6 +78,7 @@ _RETRYABLE_CODES = {"dependency_failure", "timeout", "service_unavailable"}
 _SUGGESTED_ACTIONS = {
     "invalid_arguments": "ask_user_for_missing_fields",
     "not_found": "ask_user_to_confirm_identifier",
+    "order_id_not_provided": "ask_user_to_confirm_identifier",
     "refund_order_mismatch": "ask_user_to_confirm_identifier",
     "timeout": "retry_later",
     "dependency_failure": "retry_later",

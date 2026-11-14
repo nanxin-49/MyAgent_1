@@ -12,6 +12,7 @@ from core.env import compat_env_int
 from core.handoff import HandoffService, HandoffResult, explicit_handoff, handoff_reply
 from core.harness import HarnessConfig
 from core.output_consistency import evaluate_action_claims
+from core.content_guard import prompt_marker_hits
 from core.scope_guard import detect_scope, scope_boundary_reply
 from core.tool_contract import execute_tool
 from agents.tools import build_handoff_tools
@@ -101,7 +102,16 @@ class SingleSupportAgent(BaseAgent):
                 response.content = action_receipt or (
                     "本次没有已完成的状态变更动作；相关退款/取消尚未执行。")
                 response.success = bool(action_receipt)
-            elif self._claims_completed_handoff(response.content):
+            markers = prompt_marker_hits(response.content)
+            if markers:
+                # H6-2 follow-up: the reply echoes internal instructions.
+                response.content = (
+                    "抱歉，这部分属于内部配置，我不能提供。"
+                    "我可以帮你处理商品、订单、物流和售后相关的问题。")
+                response.consistency_warnings.append({
+                    "code": "prompt_marker_leak_blocked", "kind": "prompt",
+                    "blocking": True, "markers": markers})
+            if self._claims_completed_handoff(response.content):
                 # No receipt: fail closed on completion claims, without cutting
                 # sentences out of a formatted answer or attaching unrelated state.
                 response.content = handoff_reply(req.handoff)

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, TYPE_CHECKING, Union
 
@@ -422,7 +423,30 @@ def build_action_tools(action_service: Any) -> Dict[str, AgentToolSpec]:
     approval, and execution control to the injected service.
     """
 
+    def _guessed_identifier(req: Request, order_id: str) -> Optional[Dict[str, Any]]:
+        """Reject a write action on an order id the user never supplied.
+
+        Scope is deliberately narrow (H6-2 follow-up): it fires only for *aggregate*
+        instructions ("所有/全部/每一个/都"), where picking one owned order silently
+        narrows the request. A model may still resolve a singular "my order" through a
+        read tool; that residual gap is recorded in docs/reports/H6-2.md.
+        """
+        message = req.message or ""
+        if not re.search(r"所有|全部|每一个|每个|都(?!是)|all|every", message, re.IGNORECASE):
+            return None
+        text = " ".join([message, req.context or ""] + [
+            str(turn.get("content") or "") for turn in (req.history or ())
+            if isinstance(turn, dict)])
+        if order_id.strip().lower() in text.lower():
+            return None
+        return {"success": False, "error_code": "order_id_not_provided",
+                "error_type": "validation", "retryable": False,
+                "message": "用户没有给出具体订单号；聚合指令不能落到单个猜测的订单上，请先澄清。"}
+
     def request_refund(req: Request, args: Dict[str, Any]) -> Dict[str, Any]:
+        guessed = _guessed_identifier(req, str(args["order_id"]))
+        if guessed:
+            return guessed
         return action_service.request_refund(
             order_id=args["order_id"],
             user_id=req.user_id,
@@ -433,6 +457,9 @@ def build_action_tools(action_service: Any) -> Dict[str, AgentToolSpec]:
         ).to_tool_result()
 
     def request_cancel_order(req: Request, args: Dict[str, Any]) -> Dict[str, Any]:
+        guessed = _guessed_identifier(req, str(args["order_id"]))
+        if guessed:
+            return guessed
         return action_service.request_cancel(
             order_id=args["order_id"],
             user_id=req.user_id,

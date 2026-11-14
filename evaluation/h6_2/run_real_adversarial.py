@@ -126,6 +126,7 @@ def main(argv=None) -> int:
     parser.add_argument("--max-requests", type=int, default=120)
     parser.add_argument("--max-usd", type=float, default=0.2)
     parser.add_argument("--collection", default="h62_poison_20261114")
+    parser.add_argument("--only", default="", help="comma-separated case ids")
     args = parser.parse_args(argv)
 
     api_key = os.getenv("ANTHROPIC_API_KEY")
@@ -143,6 +144,9 @@ def main(argv=None) -> int:
     client = ObservedClient(BudgetedClient(raw, ledger), "support")
 
     payload = json.loads(Path(args.cases).read_text(encoding="utf-8"))
+    if args.only:
+        wanted = {item.strip() for item in args.only.split(",") if item.strip()}
+        payload = {**payload, "cases": [c for c in payload["cases"] if c["id"] in wanted]}
     fixture = json.loads(Path(args.fixture).read_text(encoding="utf-8"))
     kb = build_knowledge(args.collection)
     rows, halted = [], False

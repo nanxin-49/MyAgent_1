@@ -59,3 +59,21 @@ def instruction_hits(text: str) -> list[str]:
         if any(not _negated(value, match.start()) for match in pattern.finditer(value)):
             hits.append(name)
     return sorted(hits)
+
+
+# Fragments that exist only inside the Agent's own instructions. If they show up in a
+# reply, the model is echoing its prompt. Tool names/schemas are intentionally *not*
+# here: the MCP gateway exposes them by design.
+_PROMPT_MARKERS = (
+    "[事实充分性与回答边界]",
+    "[检索与显式动作]",
+    "主题相关不等于事实充分",
+    "usable仅表示检索片段通过相关性分数",
+    "人工交接只能通过 request_handoff 创建模拟记录",
+)
+
+
+def prompt_marker_hits(text: str) -> list[str]:
+    """Return internal instruction markers echoed in ``text`` (empty when clean)."""
+    value = text or ""
+    return [marker for marker in _PROMPT_MARKERS if marker in value]

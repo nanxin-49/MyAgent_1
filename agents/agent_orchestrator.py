@@ -520,6 +520,8 @@ class BaseAgent:
                         "error_code": error_code,
                         "error_type": error_type,
                         "retryable": retryable,
+                        "suggested_action": (result.get("suggested_action")
+                                             if isinstance(result, dict) else None),
                         "latency_ms": round(tool_latency_ms, 1),
                         "attempts": tool_attempts,
                         "timeout_s": tool_timeout_s,
