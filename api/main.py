@@ -5,6 +5,7 @@ CartCare 智能客服系统 — FastAPI 入口
 所有核心组件在 lifespan 中初始化，通过环境变量配置。
 """
 import asyncio
+import html
 import json
 import logging
 import os
@@ -28,8 +29,9 @@ from core.checkpoint import ActionCheckpoint, CheckpointService, reconcile_check
 from core.checkpoint_resume import CheckpointResumer
 from core.env import compat_env
 from core.intent_labels import IntentLabelStore, label_turn, record_intent_label
+from core.stream_events import EVENT_VERSION, EventSink
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -465,6 +467,19 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
     主对话接口。完整流程：
       记忆读取 → SingleSupportAgent / Tool Contract → 记忆写入
     """
+    return await _handle_chat(req, principal)
+
+
+async def _handle_chat(req: ChatRequest, principal: Principal, *,
+                       conv_id: Optional[str] = None,
+                       request_id: Optional[str] = None,
+                       on_event: Optional[EventSink] = None) -> ChatResponse:
+    """Shared turn pipeline for ``/chat`` and ``/chat/stream``.
+
+    ``on_event`` only receives progress events from the tool loop (H6-4); the
+    answer text is produced here, after every post-processing step, so both
+    endpoints return and stream exactly the same turn.
+    """
     user_id = customer_identity(principal, req.user_id)
     if _orchestrator is None or _memory is None:
         raise HTTPException(503, "服务未就绪")
@@ -474,7 +489,7 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
     from agents.agent_orchestrator import Request as OrcReq
     from memory.conversation_memory import MsgRole
 
-    conv_id = req.conv_id or str(uuid.uuid4())
+    conv_id = conv_id or req.conv_id or str(uuid.uuid4())
 
     # 1. 读取记忆上下文
     from redis.exceptions import RedisError
@@ -501,7 +516,10 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
         context=full_context,
         history=history,
         handoff_key=req.handoff_key,
+        on_event=on_event,
     )
+    if request_id is not None:
+        orch_req.request_id = request_id
 
     # 3. 执行
     result = await _orchestrator.run(orch_req)
@@ -599,6 +617,100 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
         memory_write_status=memory_observation["write_status"],
         warning_codes=warning_codes,
         handoff=result.handoff,
+    )
+
+
+# ── 流式进度（H6-4）───────────────────────────────────────────────────────────
+# 进度事件在发生时推送；答案文本在全部后处理（输出一致性、提示词拦截、引用渲染）
+# 之后整段推送，因此流式路径永远不会先让用户看到随后被撤回的动作宣称。
+
+_stream_tasks: set = set()
+
+
+def _sse_frame(event: str, payload: Dict[str, Any], seq: int) -> str:
+    body = json.dumps(payload, ensure_ascii=False, default=str)
+    return f"id: {seq}\nevent: {event}\ndata: {body}\n\n"
+
+
+async def _sse_frames(queue: "asyncio.Queue", task: "asyncio.Task",
+                      request_id: str, conv_id: str):
+    """Forward queued progress events until the turn finishes.
+
+    Closing this generator (client disconnect) must not cancel ``task``:
+    memory writes, checkpoints and action receipts still have to complete.
+    """
+    seq = 1
+    yield _sse_frame("request", {"request_id": request_id, "conv_id": conv_id,
+                                 "topology": "single", "event_version": EVENT_VERSION}, seq)
+    try:
+        while True:
+            getter = asyncio.ensure_future(queue.get())
+            await asyncio.wait({getter, task}, return_when=asyncio.FIRST_COMPLETED)
+            if getter.done():
+                event, payload = getter.result()
+                seq += 1
+                yield _sse_frame(event, payload, seq)
+                continue
+            getter.cancel()
+            while not queue.empty():
+                event, payload = queue.get_nowait()
+                seq += 1
+                yield _sse_frame(event, payload, seq)
+            break
+    finally:
+        if not task.done():
+            _stream_tasks.add(task)
+
+
+@app.post("/chat/stream", tags=["Chat"])
+async def chat_stream(req: ChatRequest, principal: Principal = Depends(get_principal)):
+    """一次对话的 SSE 进度流。
+
+    事件：request → step/tool/policy/approval… → answer → final（失败为 error）。
+    ``answer`` 与 ``/chat`` 的 ``response`` 完全相同，且只推送一次。
+    """
+    if _orchestrator is None or _memory is None:
+        raise HTTPException(503, "服务未就绪")
+
+    request_id = uuid.uuid4().hex[:8]
+    conv_id = req.conv_id or str(uuid.uuid4())
+    queue: asyncio.Queue = asyncio.Queue(maxsize=512)
+
+    async def emit(event: str, payload: Dict[str, Any]) -> None:
+        try:
+            queue.put_nowait((event, payload))
+        except asyncio.QueueFull:
+            # A slow or disconnected client must not block the turn.
+            logger.warning("stream_event_dropped request_id=%s event=%s", request_id, event)
+
+    async def pipeline() -> None:
+        try:
+            chat_response = await _handle_chat(req, principal, conv_id=conv_id,
+                                               request_id=request_id, on_event=emit)
+        except HTTPException as exc:
+            detail = exc.detail
+            code = detail.get("error_code", "http_error") if isinstance(detail, dict) else "http_error"
+            message = detail.get("message", detail) if isinstance(detail, dict) else detail
+            await emit("error", {"error_code": code, "message": str(message),
+                                 "retryable": False})
+            return
+        except Exception as exc:  # noqa: BLE001 - report a typed frame, leak nothing
+            logger.warning("chat_stream_failed request_id=%s error_type=%s",
+                           request_id, type(exc).__name__)
+            await emit("error", {"error_code": "internal_error",
+                                 "message": "处理您的请求时出现问题，请稍后重试。",
+                                 "retryable": False})
+            return
+        await emit("answer", {"text": chat_response.response})
+        await emit("final", chat_response.model_dump())
+
+    task = asyncio.create_task(pipeline())
+    _stream_tasks.add(task)
+    task.add_done_callback(_stream_tasks.discard)
+    return StreamingResponse(
+        _sse_frames(queue, task, request_id, conv_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
@@ -859,6 +971,119 @@ async def get_tool_trace(request_id: str):
         found=trace is not None,
         trace=trace or {},
     )
+
+
+# ── Trace 视图（H6-4）────────────────────────────────────────────────────────
+# 只读渲染已有 trace：不新增采集、不引入外部依赖，也不显示 prompt、模型正文或
+# 原始 Memory 内容。
+
+_TRACE_STYLE = """
+body{font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+margin:0;padding:24px;background:#0f1115;color:#e6e6e6}
+h1{font-size:18px;margin:0 0 16px}h2{font-size:14px;margin:0 0 6px}
+a{color:#7cc4ff;text-decoration:none}a:hover{text-decoration:underline}
+table{border-collapse:collapse;width:100%;margin-top:8px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #262b36;vertical-align:top}
+th{color:#9aa4b2;font-weight:500;font-size:12px;text-transform:uppercase}
+.meta{color:#9aa4b2;margin:0 0 16px}
+.step{border:1px solid #262b36;border-radius:8px;padding:12px 16px;margin:0 0 12px;
+background:#151922}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;background:#1d2532;
+color:#9aa4b2;font-size:12px;margin-left:8px}
+.warn{color:#ffb86b}code{background:#1d2532;padding:1px 5px;border-radius:4px}
+"""
+
+
+def _esc(value: Any) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def _trace_page(title: str, body: str) -> str:
+    return (f"<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+            f"<title>{_esc(title)}</title><style>{_TRACE_STYLE}</style></head>"
+            f"<body><h1>{_esc(title)}</h1>{body}</body></html>")
+
+
+def _render_trace_list(traces: List[Dict[str, Any]]) -> str:
+    if not traces:
+        return _trace_page("CartCare Trace", "<p class=\"meta\">当前没有可显示的请求。</p>")
+    rows = "".join(
+        "<tr>"
+        f"<td><a href=\"/trace/view?request_id={_esc(t.get('request_id'))}\">"
+        f"{_esc(t.get('request_id'))}</a></td>"
+        f"<td>{_esc(t.get('timestamp'))}</td>"
+        f"<td>{_esc(t.get('stop_reason'))}</td>"
+        f"<td>{_esc(t.get('latency_ms'))}</td>"
+        f"<td>{_esc(len(t.get('steps') or []))}</td>"
+        f"<td>{_esc(', '.join(t.get('tools_used') or []))}</td>"
+        "</tr>"
+        for t in traces
+    )
+    body = ("<p class=\"meta\">最近请求（按 request_id 查看按步轨迹）</p>"
+            "<table><thead><tr><th>request_id</th><th>时间</th><th>停止原因</th>"
+            "<th>延迟 ms</th><th>步数</th><th>工具</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table>")
+    return _trace_page("CartCare Trace", body)
+
+
+def _render_tools(tools: List[Dict[str, Any]]) -> str:
+    if not tools:
+        return "<p class=\"meta\">本步没有工具调用。</p>"
+    rows = "".join(
+        "<tr>"
+        f"<td>{_esc(t.get('tool_name'))}</td>"
+        f"<td>{_esc(t.get('risk_level'))}</td>"
+        f"<td><code>{_esc(json.dumps(t.get('parameter_summary') or {}, ensure_ascii=False))}</code></td>"
+        f"<td>{_esc(t.get('success'))}</td>"
+        f"<td>{_esc(t.get('error_code') or '')}</td>"
+        f"<td>{_esc(t.get('latency_ms'))}</td>"
+        f"<td>{_esc(t.get('attempts'))}</td>"
+        "</tr>"
+        for t in tools
+    )
+    return ("<table><thead><tr><th>工具</th><th>风险</th><th>参数摘要</th><th>成功</th>"
+            "<th>错误码</th><th>延迟 ms</th><th>尝试</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table>")
+
+
+def _render_trace(trace: Dict[str, Any]) -> str:
+    steps = trace.get("steps") or []
+    cards = "".join(
+        "<section class=\"step\">"
+        f"<h2>step {_esc(step.get('step'))}"
+        f"<span class=\"tag\">{_esc(step.get('latency_ms'))} ms</span>"
+        f"<span class=\"tag\">in {_esc(step.get('input_tokens'))} / "
+        f"out {_esc(step.get('output_tokens'))}</span>"
+        f"<span class=\"tag\">{_esc(step.get('stop_reason') or 'in progress')}</span></h2>"
+        f"{_render_tools(step.get('tools') or [])}"
+        "</section>"
+        for step in steps
+    )
+    if not steps:
+        cards = "<p class=\"meta\">该请求没有记录到按步轨迹。</p>"
+    warning = ""
+    if trace.get("consistency_warnings"):
+        codes = [w.get("code") for w in trace["consistency_warnings"] if isinstance(w, dict)]
+        warning = f"<p class=\"warn\">一致性告警：{_esc(', '.join(str(c) for c in codes))}</p>"
+    meta = (f"<p class=\"meta\">request_id {_esc(trace.get('request_id'))} · "
+            f"停止原因 {_esc(trace.get('stop_reason'))} · "
+            f"总延迟 {_esc(trace.get('latency_ms'))} ms · "
+            f"步数 {_esc(trace.get('step_count') or len(steps))} · "
+            f"工具 {_esc(', '.join(trace.get('tools_used') or []) or '无')}</p>")
+    return _trace_page(f"CartCare Trace · {trace.get('request_id')}", meta + warning + cards)
+
+
+@app.get("/trace/view", dependencies=[Depends(require_admin)], include_in_schema=False)
+async def trace_view(request_id: Optional[str] = None):
+    """按步轨迹的只读视图：列表或单次请求的时间线。"""
+    if _orchestrator is None:
+        raise HTTPException(503, "服务未就绪")
+    if request_id:
+        trace = _orchestrator.get_tool_trace(request_id)
+        if trace is None:
+            raise HTTPException(404, "未找到该 request_id 的 trace")
+        return HTMLResponse(_render_trace(trace))
+    return HTMLResponse(_render_trace_list(_orchestrator.get_recent_tool_traces(limit=50)))
 
 
 @app.get("/trace/tools", response_model=RecentToolTracesResponse, dependencies=[Depends(require_admin)])

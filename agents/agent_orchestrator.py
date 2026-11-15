@@ -22,6 +22,8 @@ from core.harness import HarnessConfig
 from core.model_observation import model_events
 from core.step_trace import new_model_step, summarize_tool_trace
 from core.stop_reason import StopReason, classify_answer
+from core.stream_events import emit as emit_event
+from core.stream_events import APPROVAL, POLICY, STEP, TOOL
 import json
 import logging
 import os
@@ -156,6 +158,9 @@ class Request:
     handoff_key: str | None = None
     handoff: Any = None
     handoff_evidence: list = field(default_factory=list)
+    # Optional progress sink for the streaming endpoint (H6-4). ``None`` on every
+    # non-streaming path, including evaluation, so behaviour is unchanged there.
+    on_event: Optional[Any] = None
 
 
 @dataclass
@@ -354,6 +359,19 @@ class BaseAgent:
             model_step = new_model_step(round_no, model=self._model)
             step_records.append(model_step)
             self._last_steps = list(step_records)
+            await emit_event(req.on_event, STEP, {
+                "step": round_no, "model": self._model, "phase": "started"})
+
+            async def finish_step(stop: Optional[str] = None) -> None:
+                """Publish what this step already recorded; no prompt or text."""
+                await emit_event(req.on_event, STEP, {
+                    "step": round_no, "model": self._model, "phase": "finished",
+                    "input_tokens": model_step.get("input_tokens"),
+                    "output_tokens": model_step.get("output_tokens"),
+                    "latency_ms": model_step.get("latency_ms"),
+                    "stop_reason": stop,
+                })
+
             model_start = time.monotonic()
             try:
                 resp = await self._client.messages.create(**request_kwargs)
@@ -375,13 +393,16 @@ class BaseAgent:
                 text = extract_text_content(resp.content)
                 self._last_stop_reason = classify_answer(text, tool_traces)
                 model_step["stop_reason"] = self._last_stop_reason.value
+                await finish_step(self._last_stop_reason.value)
                 self._last_tools_used = tools_used
                 self._last_tool_traces = tool_traces
                 return text
             if max_tokens is not None and tokens >= max_tokens:
                 stop_reason = StopReason.BUDGET_EXHAUSTED
                 model_step["stop_reason"] = stop_reason.value
+                await finish_step(stop_reason.value)
                 break
+            await finish_step(None)
 
             messages.append({"role": "assistant", "content": resp.content})
             tool_results = []
@@ -540,9 +561,26 @@ class BaseAgent:
                         "truncated": truncated,
                     }
                 )
-                model_step["tools"].append(
-                    summarize_tool_trace(tool_traces[-1],
-                                         aux_model_calls=aux_model_calls))
+                tool_summary = summarize_tool_trace(tool_traces[-1],
+                                                    aux_model_calls=aux_model_calls)
+                model_step["tools"].append(tool_summary)
+                await emit_event(req.on_event, TOOL, {"step": round_no, **tool_summary})
+                if action_result is not None:
+                    await emit_event(req.on_event, POLICY, {
+                        "step": round_no,
+                        "tool_name": name,
+                        "action_id": action_result.get("action_id"),
+                        "decision": action_result.get("policy_decision"),
+                        "reason_code": action_result.get("reason_code"),
+                        "status": action_result.get("status"),
+                    })
+                    if action_result.get("status") == "awaiting_approval":
+                        await emit_event(req.on_event, APPROVAL, {
+                            "step": round_no,
+                            "tool_name": name,
+                            "action_id": action_result.get("action_id"),
+                            "status": "awaiting_approval",
+                        })
                 # Persist incrementally so a later provider failure still
                 # exposes the tool attempt in the error response and trace API.
                 self._last_tools_used = list(tools_used)

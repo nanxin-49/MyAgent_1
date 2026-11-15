@@ -11,15 +11,22 @@ class Element {
   prepend(el) {this.children.unshift(el);}
   addEventListener(event, handler) {this.events[event] = handler;}
 }
+function streamBody(chunks) {
+  const parts = chunks.map(chunk => new TextEncoder().encode(chunk));
+  let index = 0;
+  return {getReader: () => ({read: async () => index < parts.length
+    ? {value: parts[index++], done: false} : {value: undefined, done: true}})};
+}
 function browser(responses = []) {
-  const ids = Object.fromEntries(['chat-form','scenarios','message','user-id','conv-id','status','turns','new-conversation','customer-token','reviewer-token','admin-token'].map(id => [id, new Element(id)]));
+  const ids = Object.fromEntries(['chat-form','scenarios','message','user-id','conv-id','status','turns','new-conversation','customer-token','reviewer-token','admin-token','stream-mode','stream-progress'].map(id => [id, new Element(id)]));
   const all = Object.values(ids), requests = [];
-  const context = {document: {getElementById: id => ids[id], createElement: tag => {
+  const context = {TextDecoder, document: {getElementById: id => ids[id], createElement: tag => {
     const el = new Element(tag); all.push(el); return el;
   }, querySelectorAll: () => all}, fetch: async (url, options) => {
     requests.push({url, headers: options?.headers, body: options?.body ? JSON.parse(options.body) : undefined});
     const result = url.includes('scenarios.json') ? [] : responses.shift();
     if (result instanceof Error) throw result;
+    if (result && result.stream) return {ok: true, status: 200, body: streamBody(result.stream)};
     return {ok: true, status: 200, json: async () => result, text: async () => JSON.stringify(result)};
   }};
   vm.runInNewContext(source, context);
@@ -103,6 +110,78 @@ test('no trace cannot manufacture successful action from answer text', () => {
   assert.ok(text(card).includes('未观测到 ActionService 结果'));
   assert.ok(text(card).includes('Trace 未找到'));
 });
+test('sse parser survives a frame split across chunks', () => {
+  const b = browser();
+  const first = b.CartCareDemo.parseSseFrames('event: step\ndata: {"step":1,"phase":"star');
+  assert.equal(first.frames.length, 0);
+  const second = b.CartCareDemo.parseSseFrames(first.rest + 'ted"}\n\nevent: tool\ndata: {}\n\n');
+  // Arrays from the vm context have a different prototype, so compare by value.
+  assert.equal(second.frames.map(f => f.event).join(","), 'step,tool');
+  assert.equal(second.frames[0].data.phase, 'started');
+});
+
+test('streaming turn renders progress lines, then the final answer and trace', async () => {
+  const frame = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  const stream = [
+    frame('request', {request_id: 'req-1', conv_id: 'conv-1', topology: 'single', event_version: 1}),
+    frame('step', {step: 1, phase: 'started'}),
+    frame('step', {step: 1, phase: 'finished', latency_ms: 820, stop_reason: null}),
+    frame('tool', {step: 1, tool_name: 'request_refund', risk_level: 'dangerous', success: true}),
+    frame('policy', {tool_name: 'request_refund', decision: 'require_approval', status: 'awaiting_approval'}),
+    frame('approval', {action_id: 'action-1', status: 'awaiting_approval'}),
+    frame('answer', {text: '退款申请已提交，等待审批。'}),
+    frame('final', {...chat, response: '退款申请已提交，等待审批。'}),
+  ];
+  const b = browser([{stream}, trace]);
+  b.ids['stream-mode'].checked = true;
+  b.ids.message.value = 'refund'; b.ids['user-id'].value = 'customer-1';
+  b.ids['customer-token'].value = 'customer-credential';
+  b.ids['admin-token'].value = 'admin-credential';
+
+  await b.ids['chat-form'].events.submit({preventDefault() {}});
+
+  assert.equal(b.requests[1].url, '/chat/stream');
+  assert.equal(b.requests[1].headers.Authorization, 'Bearer customer-credential');
+  assert.equal(b.requests[2].url, '/trace/tool/req-1');
+
+  const progress = text(b.ids['stream-progress']);
+  for (const value of ['req-1', 'step 1 · started', '820 ms', '工具 request_refund · dangerous · ok',
+    'Policy require_approval · awaiting_approval', '审批 awaiting_approval · action-1',
+    '回答已生成（已通过一致性检查）', 'final 已收到']) assert.ok(progress.includes(value), value);
+  assert.ok(text(b.ids.turns).includes('退款申请已提交，等待审批。'));
+  assert.equal(b.ids['conv-id'].value, 'conv-1');
+  // Progress lines must never render the raw answer before the validated frame.
+  assert.ok(!progress.includes('退款申请已提交'));
+});
+
+test('parser reassembles frames recorded from a real model run', () => {
+  const file = path.join(__dirname, '../evaluation/reports/H6-4/live-stream.json');
+  if (!fs.existsSync(file)) return;           // evidence file is optional
+  const recorded = JSON.parse(fs.readFileSync(file, 'utf8')).turns[0].frames;
+  const sse = recorded.map(f => `event: ${f.event}\ndata: ${JSON.stringify(f.data)}\n\n`).join('');
+  const b = browser();
+  let buffer = "";
+  const parsed = [];
+  for (const chunk of sse.match(/[\s\S]{1,37}/g)) {   // arbitrary chunk boundaries
+    buffer += chunk;
+    const out = b.CartCareDemo.parseSseFrames(buffer);
+    buffer = out.rest;
+    parsed.push(...out.frames);
+  }
+  assert.equal(parsed.map(f => f.event).join(','), recorded.map(f => f.event).join(','));
+  assert.equal(parsed.at(-1).event, 'final');
+});
+
+test('stream error frame surfaces without rendering a turn', async () => {
+  const b = browser([{stream: ['event: request\ndata: {"request_id":"req-9"}\n\n',
+    'event: error\ndata: {"error_code":"memory_unavailable","message":"会话记忆暂不可用"}\n\n']}]);
+  b.ids['stream-mode'].checked = true;
+  b.ids.message.value = 'hello'; b.ids['user-id'].value = 'customer-1';
+  await b.ids['chat-form'].events.submit({preventDefault() {}});
+  assert.ok(b.ids.status.textContent.includes('memory_unavailable'));
+  assert.equal(b.ids.turns.children.length, 0);
+});
+
 test('deterministic helper output is visible as tool evidence', () => {
   const b = browser();
   const card = b.CartCareDemo.renderTurn({message: 'help', user_id: 'customer-1'}, chat,

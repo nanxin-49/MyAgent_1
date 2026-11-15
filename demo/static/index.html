@@ -16,7 +16,8 @@
 <form id="chat-form"><div class="fields"><label>Demo user_id<input id="user-id" value="customer-1" required></label>
 <label>会话 conv_id（留空新建）<input id="conv-id" placeholder="响应后自动沿用"></label></div>
 <label>用户输入<textarea id="message" rows="3" required placeholder="例如：退款政策是什么？"></textarea></label>
-<div class="toolbar"><button type="submit">发送 /chat</button><button type="button" id="new-conversation">新会话</button><span id="status" role="status" aria-live="polite"></span></div></form>
+<div class="toolbar"><button type="submit">发送 /chat</button><button type="button" id="new-conversation">新会话</button><label class="inline"><input id="stream-mode" type="checkbox"> 流式进度（/chat/stream）</label><span id="status" role="status" aria-live="polite"></span></div></form>
+<div id="stream-progress" class="panel" hidden></div>
 <div id="turns" aria-live="polite"></div>
 <footer>Client → API → MemoryManager → SingleSupportAgent → Tool Runtime → RAG / Providers / ActionService → Response / Trace<br>Eval 独立触发；引用证明检索来源，不代表逐句事实核验。</footer>
 </main></body></html>

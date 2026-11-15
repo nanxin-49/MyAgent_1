@@ -263,10 +263,74 @@ curl -sS "http://127.0.0.1:8000/trace/tool/$REQUEST_ID" \
 - [ ] 杀进程后能从检查点恢复，重复 resume 不重复写
 - [ ] 越权场景没有已执行写动作
 - [ ] Trace 展示 `steps` 与 `stop_reason`
+- [ ] 流式：进度逐条出现、进度区无回答正文、`Policy`/`审批` 在 `final` 之前（第 4 节）
 - [ ] 视频未出现 API key、完整 token、`.env` 内容或真实客户数据
 - [ ] 结尾说明：真实模型 + 模拟业务后端，不是生产 SLA
 
-## 4. 产出
+## 4. 流式进度手动点验（H6-4）
+
+这一段不是必录内容，但**必须至少人工点验一次**：流式路径的自动化覆盖只有假 DOM + 真实 SSE 录制帧回放，浏览器里的真实渲染没被验证过。协议细节见 [流式事件协议](streaming-protocol.md)。
+
+### 4.1 步骤
+
+前置：按第 0 节起好服务、打开 <http://127.0.0.1:8000/demo>、填好 Customer / Admin token。
+
+1. 勾选发送按钮旁的 **「流式进度（/chat/stream）」**。
+2. 粘贴并发送：`请为订单 ORD-DEMO-APPROVAL 提交 800 元退款。`
+3. 观察发送期间的状态框与进度面板。
+4. `final` 到达后，确认页面下方出现完整卡片（回答、Action 卡片、Tool Trace）。
+5. 在开发者工具 Network 里确认这一条请求是 **`/chat/stream`**，响应头 `content-type: text/event-stream`。
+
+### 4.2 期望画面（顺序敏感）
+
+进度面板里从上到下依次出现：
+
+```text
+request_id xxxxxxxx · single
+step 1 · started
+step 1 · finished · 820 ms
+工具 get_order · read · ok
+工具 get_refund_status · read · ok
+工具 request_refund · dangerous · ok
+Policy require_approval · awaiting_approval
+审批 awaiting_approval · act_xxxxxxxx
+回答已生成（已通过一致性检查）
+final 已收到
+```
+
+其中步数与工具条数取决于模型当轮怎么规划（可能先查订单再提交，也可能直接提交），**但 `Policy` 与 `审批` 两行必须出现在 `final 已收到` 之前，且最终回答不能把待审批说成已完成**。
+
+### 4.3 检查项
+
+- [ ] 进度是**逐条**出现的，不是等最后一次性刷出来（若一次刷出，见 4.4 第一条）
+- [ ] 进度面板里**没有回答正文**——只有「回答已生成（已通过一致性检查）」
+- [ ] 回答里不出现「退款已完成 / 已到账」这类宣称；800 元应当停在待审批
+- [ ] `final` 之后才出现完整卡片；卡片里的 Action 状态是 `awaiting_approval`
+- [ ] Network 面板里 `/chat/stream` 的响应是 `text/event-stream`，且能看到 `event:` / `data:` 帧
+- [ ] 直接 `curl` 再验一次（见 4.5），排除前端问题
+
+### 4.4 常见失败与处理
+
+| 现象 | 可能原因 | 处理 |
+| --- | --- | --- |
+| 进度面板一次性全冒出来 | 中间层缓冲（反向代理、某些浏览器扩展） | 确认直连 uvicorn、没走代理；本仓库未配置 nginx，如加了代理需关掉 `proxy_buffering` |
+| 进度面板为空但最终卡片正常 | 勾选没生效（发的是 `/chat`） | 看 Network 的 URL；确认勾选框在提交前已勾上（流式期间控件会被禁用） |
+| 进度区出现了回答正文 | 前端退化了：有人把 `answer` 帧的 `data.text` 直接渲染进进度区 | 这是缺陷，不是预期；`tests/demo_ui.test.cjs` 有一条用例专门断言进度区不含正文 |
+| 状态栏显示 `memory_unavailable` | Redis 没起或地址不对 | 先 `curl -fsS /ready`，按第 2 节排查 |
+| 401 | token 与 user_id 不匹配 | `$CUSTOMER1_TOKEN` 配 `customer-1` |
+
+### 4.5 命令行复核（排除前端）
+
+```bash
+curl -sS -N -X POST "http://127.0.0.1:8000/chat/stream" \
+  -H "Authorization: Bearer $CUSTOMER1_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"请为订单 ORD-DEMO-APPROVAL 提交 800 元退款。"}'
+```
+
+`-N` 关掉 curl 自己的缓冲。应当看到 `event: request` 先到，随后逐帧输出，最后是 `event: final`。可以顺手验证断连语义：帧到一半按 `Ctrl+C`，再查 `/trace/tool/<request_id>`，Trace 应当仍然完整（业务没有因为客户端断开被取消）。
+
+## 5. 产出
 
 - fixture/场景：`uv run python -m demo.prepare_h5_3`
 - 一次性凭据：`uv run python -m demo.print_credentials`

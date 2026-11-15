@@ -356,3 +356,37 @@
 - **验证**：新增 8 个测试；全量 `pytest` **871 passed / 12 skipped**；Node **12 passed**；确定性对抗集 37/37、已执行越权 0/37、known gaps 0；真实模型子集 5 条全通过（5 请求 / USD 0.004442）。
 - **限制**：单数含糊请求仍可能被猜；订单号识别为子串匹配；提示词标记表需与 prompt 同步维护。
 - **报告**：`docs/reports/H6-2-followups.md`（H6-2 报告的后续表已标记修复）。
+
+## 2026-11-15 — H6-4 流式进度与 Trace 视图
+
+- **范围**（用户确认）：进度事件真流式、答案**校验后整段推送**；可观测只用内部 trace 视图，**不引入 OTel/Jaeger/Langfuse 或任何新依赖**（计划正文允许的「标准导出」改为内部视图，已在报告标注）。
+- **新增**：`core/stream_events.py`（事件常量 + 吞异常的 `emit`）、`POST /chat/stream`（SSE：`request` → `step`/`tool`/`policy`/`approval` → `answer` → `final`，失败为 `error`）、`GET /trace/view`（admin 只读时间线，含 HTML 转义）、`docs/streaming-protocol.md`。
+- **重构**：`/chat` 拆出 `_handle_chat(...)`，两路径共用同一条 pipeline；`/chat` 行为不变（传默认参数）。
+- **接线**：事件只在 `BaseAgent._call_llm` 的工具循环里产生，复用 `core.step_trace.summarize_tool_trace`；`Request.on_event` 默认 `None`，评测与非流式路径零变化。断连不取消 task，记忆写入/检查点/回执照常完成。
+- **关键判定**：答案不逐 token 推送——H3-4 会在模型输出后整段改写动作宣称，token 流会让用户先看到「已退款」再撤回。
+- **验证**：新增 16 个测试（事件 5 / 流式 6 / 视图 5），先红后绿；全量 `pytest` **887 passed / 12 skipped**；Node **12 passed**；`git diff --check` 通过。
+- **证据**：`evaluation/h6_4/capture_stream.py` 跑真实 SSE 路径（脚本化模型，**0 次模型调用**），3 条用例含越权与「模型谎称已到账被改写」，产出 `evaluation/reports/H6-4/stream-demo.{md,sse}`。
+- **限制**：trace 仍是进程内有界队列、重启丢失，无标准导出与瀑布图；答案不是逐 token；Demo UI 未接流式；本机 Docker 未启动，真实 Redis/Chroma + 真实模型的端到端流式未验证。
+- **报告**：`docs/reports/H6-4.md`。
+- **状态**：H6-4 `doing → verify`。
+
+## 2026-11-15 — H6-4 真实链路流式验证
+
+- **脚本**：`evaluation/h6_4/live_stream.py` 启动独立 uvicorn（真实 Redis 16379 / Chroma 8001），用临时 loopback Demo 凭据走真实 HTTP SSE，内建请求数/美元账本；证据 `evaluation/reports/H6-4/live-stream.{md,json}`。
+- **结果**：800 元退款用例事件序列 `request → step → tool(get_order) → tool(get_refund_status) → tool(request_refund) → policy(require_approval) → approval(awaiting_approval) → answer → final`，审批前执行 0 次；查订单用例 `get_order` → answer，回答含真实状态。第二次运行 5 请求 / USD 0.0013986。
+- **一致性复核**：改用项目自带 `core.output_consistency.evaluate_action_claims`（首轮用子串判断把「无法承诺具体到账时间」误判为完成宣称），复核结果 `warnings=[] / blocking=0`。
+- **预算**：授权 6 请求 / USD 0.01；因首轮证据脚本缺陷重跑一次，两次合计 **10 请求 / USD 0.0049044**——请求数超授权上限，金额未超，已停止继续调用。
+- **环境坑**：本机 `.env` 的 `REDIS_URL` 与 `cartcare-redis` 容器密码不一致，脚本按候选 URL 探测才连上；agent shell 的 `ANTHROPIC_BASE_URL/AUTH_TOKEN` 需在启动子进程时剔除，否则 `load_dotenv` 不覆盖。
+
+## 2026-11-15 — H6-4 Demo UI 流式开关
+
+- **界面**：`/demo` 增加「流式进度（/chat/stream）」勾选；勾上后走 `streamRequest`，进度帧（step/tool/policy/approval）逐条渲染在 `#stream-progress`，`final` 到达后才查询 Trace 并渲染完整卡片。
+- **不提前展示正文**：`answer` 帧在进度区只显示「回答已生成（已通过一致性检查）」，否则又会变成「先展示再撤回」。
+- **可测试性**：`demo/static/demo.js` 导出 `parseSseFrames` / `progressLine`；`tests/demo_ui.test.cjs` 新增 4 条用例（分块解析、流式渲染顺序、错误帧、**用 `live-stream.json` 里真实模型录下的帧按 37 字符切块重放**），Node 12 → 16 通过；`tests/test_demo_ui.py` 增加页面含流式开关的断言。
+- **验证**：`node --test tests/demo_ui.test.cjs` 16 passed；全量 `pytest` **887 passed / 12 skipped**；`git diff --check` 通过。
+- **限制**：只在假 DOM 下验证，未在真实浏览器人工点验；慢速网络的分块边界只用固定切块近似。
+
+## 2026-11-15 — H6-4 Demo 脚本文档补流式点验
+
+- **文档**：`docs/demo-script.md` 新增第 4 节「流式进度手动点验（H6-4）」——勾选步骤、顺序敏感的预期画面、6 条检查项、5 类常见失败与处理、`curl -N` 命令行复核，以及断连后查 Trace 验证业务未被取消；原「产出」顺延为第 5 节，录屏后检查清单加一条流式项。
+- **原因**：流式路径的自动化覆盖只有假 DOM + 录制帧回放，浏览器真实渲染没有被验证过，需要一份可照着点的步骤。

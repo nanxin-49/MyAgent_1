@@ -68,10 +68,10 @@
 | H5-2 | README 首屏重写、内部材料下沉、旧命名迁移 | G5 | H5-1 | 2 天 | done | [H5-2](docs/reports/H5-2.md) |
 | H5-3 | Demo 脚本与录屏素材 | G5 | H5-2 | 2 天 | done | [H5-3](docs/reports/H5-3.md) |
 | H5-4 | 简历与面试材料（填实测数字） | G5 | H5-2 | 1 天 | done | [H5-4](docs/reports/H5-4.md) |
-| H6-1 | 标准 MCP Server | G6 | H5-1 | 3 天 | verify | [H6-1](docs/reports/H6-1.md) |
+| H6-1 | 标准 MCP Server | G6 | H5-1 | 3 天 | done | [H6-1](docs/reports/H6-1.md) |
 | H6-2 | 提示词注入防护与范围兜底 | G6 | H5-1 | 3 天 | done | [H6-2](docs/reports/H6-2.md) |
-| H6-3 | 多模型对比与成本优化 | G6 | H5-1 | 3 天 | todo | |
-| H6-4 | 流式输出 / 可观测平台（可选） | G6 | H5-1 | 3 天 | todo | |
+| H6-3 | 多模型对比与成本优化 | G6 | H5-1 | 3 天 | cut | |
+| H6-4 | 流式输出 / 可观测平台（可选） | G6 | H5-1 | 3 天 | verify | [H6-4](docs/reports/H6-4.md) |
 
 G6 的任务必须在 G5 全部完成后才开始。
 

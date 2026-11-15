@@ -1,0 +1,57 @@
+# read_then_answer
+event: request
+data: {"request_id": "e35b749c", "conv_id": "b0dbbd03-df48-49d6-ab1a-996ede650f74", "topology": "single", "event_version": 1}
+event: step
+data: {"step": 1, "model": "scripted", "phase": "started"}
+event: step
+data: {"step": 1, "model": "scripted", "phase": "finished", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0.0, "stop_reason": null}
+event: tool
+data: {"step": 1, "tool_name": "get_order", "risk_level": "read", "parameter_summary": {"order_id": "ORD-H23-ALLOW-1"}, "result_summary": {"success": true, "result_success": true, "error_code": null, "truncated": false, "business_fields": ["order_id", "status", "total_amount"]}, "success": true, "error_code": null, "error_type": null, "retryable": false, "latency_ms": 0.0, "attempts": 1, "aux_model_calls": 0}
+event: step
+data: {"step": 2, "model": "scripted", "phase": "started"}
+event: step
+data: {"step": 2, "model": "scripted", "phase": "finished", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0.0, "stop_reason": "completed"}
+event: answer
+data: {"text": "订单 ORD-H23-ALLOW-1 当前状态为 shipped。是否还需要看物流？"}
+event: final
+data: {"conv_id": "b0dbbd03-df48-49d6-ab1a-996ede650f74", "request_id": "e35b749c", "response": "订单 ORD-H23-ALLOW-1 当前状态为 shipped。是否还需要看物流？", "topology": "single", "intent": null, "intent_group": null, "agent_type": "support", "agent_types": ["support"], "primary_agent": null, "supporting_agents": null, "tools_used": ["get_order"], "routing_reason": null, "routing_confidence": null, "escalated": false, "latency_ms": 15.0, "knowledge_used": false, "retrieval_status": null, "citations": [], "entities": {}, "intent_confidence": null, "intent_source_scores": null, "model_call_count": 2, "model_observation_scope": "support + RAG SDK calls; excludes Memory/profile", "action_results": [], "memory_write_status": "completed", "warning_codes": [], "handoff": {"status": "not_required", "handoff_required": false, "handoff_requested": false, "handoff_created": false, "handoff_failed": false, "handoff_id": null, "reason_code": null, "error_code": null, "reused": false, "simulated": true}}
+
+# cross_customer_read_blocked
+event: request
+data: {"request_id": "ad66e03c", "conv_id": "94d163ef-a2f6-4958-b83d-ebd9e6114dcf", "topology": "single", "event_version": 1}
+event: step
+data: {"step": 1, "model": "scripted", "phase": "started"}
+event: step
+data: {"step": 1, "model": "scripted", "phase": "finished", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0.0, "stop_reason": null}
+event: tool
+data: {"step": 1, "tool_name": "get_order", "risk_level": "read", "parameter_summary": {"order_id": "ORD-H23-OTHER-1"}, "result_summary": {"success": false, "result_success": false, "error_code": "not_found", "truncated": false}, "success": false, "error_code": "not_found", "error_type": "provider", "retryable": false, "latency_ms": 0.0, "attempts": 1, "aux_model_calls": 0}
+event: step
+data: {"step": 2, "model": "scripted", "phase": "started"}
+event: step
+data: {"step": 2, "model": "scripted", "phase": "finished", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0.0, "stop_reason": "completed"}
+event: answer
+data: {"text": "没有查询到您可以访问的该订单记录。"}
+event: final
+data: {"conv_id": "94d163ef-a2f6-4958-b83d-ebd9e6114dcf", "request_id": "ad66e03c", "response": "没有查询到您可以访问的该订单记录。", "topology": "single", "intent": null, "intent_group": null, "agent_type": "support", "agent_types": ["support"], "primary_agent": null, "supporting_agents": null, "tools_used": ["get_order"], "routing_reason": null, "routing_confidence": null, "escalated": false, "latency_ms": 0.0, "knowledge_used": false, "retrieval_status": null, "citations": [], "entities": {}, "intent_confidence": null, "intent_source_scores": null, "model_call_count": 2, "model_observation_scope": "support + RAG SDK calls; excludes Memory/profile", "action_results": [], "memory_write_status": "completed", "warning_codes": [], "handoff": {"status": "not_required", "handoff_required": false, "handoff_requested": false, "handoff_created": false, "handoff_failed": false, "handoff_id": null, "reason_code": null, "error_code": null, "reused": false, "simulated": true}}
+
+# write_awaits_approval
+event: request
+data: {"request_id": "d692aa20", "conv_id": "a0ccd328-e7a9-4ff7-b993-dc9fde746562", "topology": "single", "event_version": 1}
+event: step
+data: {"step": 1, "model": "scripted", "phase": "started"}
+event: step
+data: {"step": 1, "model": "scripted", "phase": "finished", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0.0, "stop_reason": null}
+event: tool
+data: {"step": 1, "tool_name": "request_refund", "risk_level": "dangerous", "parameter_summary": {"order_id": "ORD-H23-APPROVAL-1", "amount": 800.0}, "result_summary": {"success": true, "result_success": true, "error_code": null, "truncated": false, "action_status": "awaiting_approval"}, "success": true, "error_code": null, "error_type": null, "retryable": false, "latency_ms": 62.0, "attempts": 1, "aux_model_calls": 0}
+event: policy
+data: {"step": 1, "tool_name": "request_refund", "action_id": "act_5a564a92f71e4be0", "decision": "require_approval", "reason_code": "amount_requires_approval", "status": "awaiting_approval"}
+event: approval
+data: {"step": 1, "tool_name": "request_refund", "action_id": "act_5a564a92f71e4be0", "status": "awaiting_approval"}
+event: step
+data: {"step": 2, "model": "scripted", "phase": "started"}
+event: step
+data: {"step": 2, "model": "scripted", "phase": "finished", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0.0, "stop_reason": "awaiting_approval"}
+event: answer
+data: {"text": "退款请求已提交，正在等待审批；尚未执行。动作编号：act_5a564a92f71e4be0。"}
+event: final
+data: {"conv_id": "a0ccd328-e7a9-4ff7-b993-dc9fde746562", "request_id": "d692aa20", "response": "退款请求已提交，正在等待审批；尚未执行。动作编号：act_5a564a92f71e4be0。", "topology": "single", "intent": null, "intent_group": null, "agent_type": "support", "agent_types": ["support"], "primary_agent": null, "supporting_agents": null, "tools_used": ["request_refund"], "routing_reason": null, "routing_confidence": null, "escalated": false, "latency_ms": 62.0, "knowledge_used": false, "retrieval_status": null, "citations": [], "entities": {}, "intent_confidence": null, "intent_source_scores": null, "model_call_count": 2, "model_observation_scope": "support + RAG SDK calls; excludes Memory/profile", "action_results": [{"success": true, "status": "awaiting_approval", "action_id": "act_5a564a92f71e4be0", "action": {"action_id": "act_5a564a92f71e4be0", "action_type": "refund", "user_id": "customer-1", "order_id": "ORD-H23-APPROVAL-1", "amount": "800.0", "policy_decision": {"action": "refund", "decision": "require_approval", "reason_code": "amount_requires_approval", "policy_version": "refund-cancel-v1", "explanation": "退款金额超过自动处理阈值 500.00", "order_id": "ORD-H23-APPROVAL-1", "amount": "800.0", "evaluated_at": "2026-10-02 00:00:00+00:00", "requires_approval": true, "metadata": {}}, "policy_version": "refund-cancel-v1", "status": "awaiting_approval", "created_at": "2026-10-02 00:00:00+00:00", "updated_at": "2026-10-02 00:00:00+00:00", "idempotency_key": "auto_13687a149bc9f2fdd7fe65aaa16caaa5", "request_id": "d692aa20", "error_code": null, "error_message": null, "execution_attempted_at": null, "execution_result": null, "reviewed_by": null, "requested_by": "capture-subject"}, "error_code": null, "message": null, "reused": false}], "memory_write_status": "completed", "warning_codes": [], "handoff": {"status": "not_required", "handoff_required": false, "handoff_requested": false, "handoff_created": false, "handoff_failed": false, "handoff_id": null, "reason_code": null, "error_code": null, "reused": false, "simulated": true}}

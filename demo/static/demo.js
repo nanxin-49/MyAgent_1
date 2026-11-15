@@ -48,6 +48,64 @@
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${pretty(data.detail || data)}`);
     return data;
   }
+  /** Split complete SSE blocks out of a buffer; the tail stays for the next chunk. */
+  function parseSseFrames(buffer) {
+    const parts = String(buffer).split("\n\n");
+    const rest = parts.pop();
+    const frames = [];
+    for (const block of parts) {
+      let event = null, data = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event: ")) event = line.slice(7);
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      if (!event) continue;
+      let payload = {};
+      try {payload = data ? JSON.parse(data) : {};} catch {payload = {raw: data};}
+      frames.push({event, data: payload});
+    }
+    return {frames, rest};
+  }
+  /** Human-readable one-liner per progress frame; never renders a completion claim. */
+  function progressLine(frame) {
+    const d = frame.data || {};
+    switch (frame.event) {
+      case "request": return `request_id ${d.request_id} · ${d.topology}`;
+      case "step": return `step ${d.step} · ${d.phase}` +
+        (d.latency_ms === null || d.latency_ms === undefined ? "" : ` · ${d.latency_ms} ms`) +
+        (d.stop_reason ? ` · ${d.stop_reason}` : "");
+      case "tool": return `工具 ${d.tool_name} · ${d.risk_level} · ` +
+        (d.success ? "ok" : (d.error_code || "失败"));
+      case "policy": return `Policy ${d.decision} · ${d.status}`;
+      case "approval": return `审批 ${d.status} · ${d.action_id}`;
+      case "answer": return "回答已生成（已通过一致性检查）";
+      default: return frame.event;
+    }
+  }
+  async function streamRequest(path, body, onFrame) {
+    const token = $("customer-token")?.value.trim();
+    const headers = {"Content-Type": "application/json"};
+    if (token) headers.Authorization = "Bearer " + token;
+    const response = await fetch(path, {method: "POST", headers, body: pretty(body)});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "", final = null;
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, {stream: true});
+      const parsed = parseSseFrames(buffer);
+      buffer = parsed.rest;
+      for (const frame of parsed.frames) {
+        if (frame.event === "final") final = frame.data;
+        else if (frame.event === "error") throw new Error(`${frame.data.error_code}: ${frame.data.message}`);
+        else if (onFrame) onFrame(frame);
+      }
+    }
+    if (!final) throw new Error("流式响应未收到 final 帧");
+    return final;
+  }
   function renderAction(parent, initial, userId, requestId) {
     const box = element("div", undefined, "action");
     parent.append(box);
@@ -117,14 +175,28 @@
     return card;
   }
   api.renderTurn = renderTurn;
+  api.parseSseFrames = parseSseFrames;
+  api.progressLine = progressLine;
   $("chat-form").addEventListener("submit", async event => {
     event.preventDefault(); if (busy) return;
     const input = {message: $("message").value.trim(), user_id: $("user-id").value.trim(),
       conv_id: $("conv-id").value.trim() || null};
     if (!input.message || !input.user_id) return;
-    setBusy(true); $("status").textContent = "运行中…";
+    const streaming = Boolean($("stream-mode")?.checked);
+    const progress = $("stream-progress");
+    setBusy(true); $("status").textContent = streaming ? "流式中…" : "运行中…";
+    if (progress) {progress.textContent = ""; progress.hidden = !streaming;}
     try {
-      const chat = await request("/chat", input);
+      let chat;
+      if (streaming) {
+        progress.append(element("h3", "流式进度 · 真实事件（进度即发生即推送，回答在一致性检查后整段到达）"));
+        chat = await streamRequest("/chat/stream", input, frame => {
+          progress.append(element("p", progressLine(frame), "meta"));
+        });
+        progress.append(element("p", "final 已收到", "meta"));
+      } else {
+        chat = await request("/chat", input);
+      }
       $("conv-id").value = chat.conv_id;
       let envelope = null, traceError = null;
       try {envelope = await request(`/trace/tool/${encodeURIComponent(chat.request_id)}`);}
