@@ -390,3 +390,26 @@
 
 - **文档**：`docs/demo-script.md` 新增第 4 节「流式进度手动点验（H6-4）」——勾选步骤、顺序敏感的预期画面、6 条检查项、5 类常见失败与处理、`curl -N` 命令行复核，以及断连后查 Trace 验证业务未被取消；原「产出」顺延为第 5 节，录屏后检查清单加一条流式项。
 - **原因**：流式路径的自动化覆盖只有假 DOM + 录制帧回放，浏览器真实渲染没有被验证过，需要一份可照着点的步骤。
+
+## 2026-11-15 — H6-4 复盘核验与修复
+
+- **触发**：用户要求重新核验，按「不信自己的报告」重做，发现 3 个真问题。
+- **测试假绿**：断连用例在 `try` 之前就关闭生成器，`finally` 从未执行——把 `_stream_tasks.add(task)` 改成 `task.cancel()` 测试依旧全绿。修复：`_sse_frames` 的首个 `request` 帧移进 `try`；断连测试参数化为「读完 1 帧断」与「读到中途断」两种悬浮点。
+- **协议缺口**：流里没有结构化停止原因（`ChatResponse` 无 `stop_reason`）。新增 `stop` 帧，在 `_handle_chat` 返回前发出，`stop_reason` 覆盖 completed / awaiting_approval / budget_exhausted / loop_detected 等；Demo UI 增加「停止原因」行。
+- **API 语义**：身份不匹配原本返回 200 + error 帧，忽略帧体的 SSE 客户端会读成成功。改为建流前先跑 `customer_identity`，返回正常 403。
+- **变异测试**：对 7 个关键保证各注入一处破坏，全部变红（原始正文提前进 answer / 视图不转义 / 断连 cancel / sink 异常打断 / prompt 进事件 / 去掉身份预校验 / 不发 stop 帧）。
+- **核对**：移走 3 个新测试文件后全量 871，移回 889，差值与新增用例一致；`_handle_chat` 与旧 `chat()` 逐行 diff 只有两处预期差异。
+- **未补跑**：`live-stream.json` 采集于加 `stop` 帧之前，补跑约 USD 0.002，本轮未再消耗预算；确定性证据已重新生成。
+- **验证**：全量 `pytest` **889 passed / 12 skipped**；Node **16 passed**；`git diff --check` 通过。
+
+## 2026-11-15 — H6-4 第二轮复核：独立审查发现的问题与修复
+
+- **方式**：另起一个没看过本报告的 agent，只给提交号和代码做对抗式审查；它命中 4 个我漏掉的，另有 3 条只是文档/测试覆盖问题。
+- **序列化不一致（bug）**：`final` 帧用 `model_dump()`（python 模式），`datetime`/`Decimal` 被 `json.dumps(default=str)` 渲染成 `"2026-10-02 00:00:00+00:00"`；`/chat` 给的是 ISO `"2026-10-02T00:00:00Z"`。改 `model_dump(mode="json")`，并新增用例比对两条路径的行动时间戳。
+- **工具参数泄露面（bug）**：模型自选的工具参数不过 `content_guard`，把内部指令标记塞进 `search_knowledge_base` 的 `query` 会原样进 `tool` 帧。改为发帧前检查，命中则 `parameter_summary` 替换为 `{"redacted":"prompt_marker"}`（Trace 仍保留，Trace 为 admin-only）。
+- **资源泄漏（bug）**：流被取消时 `queue.get()` 的 future 无人取消，会挂到进程结束并可能吞掉后续事件；`try/finally` 中取消，新增用例断言无残留 task。
+- **视图错误（bug）**：`/trace/view` 把中间步骤永久标成 `in progress`；`SupportRuntime` 的 trace 没有 `timestamp`，列表页时间列在生产环境恒为空。两者已修并各有测试。
+- **拒执行的工具不出帧（bug）**：循环检测/预算中止时的 `_skipped_trace` 只进 Trace 不进流，客户端看到的工具数比 Trace 少；两个分支都补发 `tool` 帧。
+- **保留未改**：建流后的依赖失败（`memory_unavailable`）仍是 200 + `error` 帧——SSE 头发出后无法改状态码；身份与服务就绪已改为建流前预检（403/503），并写进协议文档「监控不能只看 2xx」。
+- **变异测试**：10 个关键保证各注入一处破坏，全部变红。其中「`final` 用 python 模式序列化」第一次是**假绿**（原用例的载荷里没有时间戳），补了带 action 的用例后才抓住。
+- **验证**：全量 `pytest` **896 passed / 12 skipped**；Node **16 passed**；`git diff --check` 通过；确定性证据 `stream-demo.{md,sse}` 已重新生成（时间戳现在是 ISO）。

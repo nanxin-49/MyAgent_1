@@ -129,6 +129,7 @@ test('streaming turn renders progress lines, then the final answer and trace', a
     frame('tool', {step: 1, tool_name: 'request_refund', risk_level: 'dangerous', success: true}),
     frame('policy', {tool_name: 'request_refund', decision: 'require_approval', status: 'awaiting_approval'}),
     frame('approval', {action_id: 'action-1', status: 'awaiting_approval'}),
+    frame('stop', {stop_reason: 'awaiting_approval'}),
     frame('answer', {text: '退款申请已提交，等待审批。'}),
     frame('final', {...chat, response: '退款申请已提交，等待审批。'}),
   ];
@@ -147,7 +148,7 @@ test('streaming turn renders progress lines, then the final answer and trace', a
   const progress = text(b.ids['stream-progress']);
   for (const value of ['req-1', 'step 1 · started', '820 ms', '工具 request_refund · dangerous · ok',
     'Policy require_approval · awaiting_approval', '审批 awaiting_approval · action-1',
-    '回答已生成（已通过一致性检查）', 'final 已收到']) assert.ok(progress.includes(value), value);
+    '停止原因 awaiting_approval', '回答已生成（已通过一致性检查）', 'final 已收到']) assert.ok(progress.includes(value), value);
   assert.ok(text(b.ids.turns).includes('退款申请已提交，等待审批。'));
   assert.equal(b.ids['conv-id'].value, 'conv-1');
   // Progress lines must never render the raw answer before the validated frame.
@@ -156,7 +157,8 @@ test('streaming turn renders progress lines, then the final answer and trace', a
 
 test('parser reassembles frames recorded from a real model run', () => {
   const file = path.join(__dirname, '../evaluation/reports/H6-4/live-stream.json');
-  if (!fs.existsSync(file)) return;           // evidence file is optional
+  // Committed evidence: fail loudly instead of silently skipping if it disappears.
+  assert.ok(fs.existsSync(file), 'missing committed stream evidence: ' + file);
   const recorded = JSON.parse(fs.readFileSync(file, 'utf8')).turns[0].frames;
   const sse = recorded.map(f => `event: ${f.event}\ndata: ${JSON.stringify(f.data)}\n\n`).join('');
   const b = browser();

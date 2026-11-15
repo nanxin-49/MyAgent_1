@@ -29,7 +29,7 @@ from core.checkpoint import ActionCheckpoint, CheckpointService, reconcile_check
 from core.checkpoint_resume import CheckpointResumer
 from core.env import compat_env
 from core.intent_labels import IntentLabelStore, label_turn, record_intent_label
-from core.stream_events import EVENT_VERSION, EventSink
+from core.stream_events import EVENT_VERSION, STOP, EventSink, emit as emit_event
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -584,6 +584,10 @@ async def _handle_chat(req: ChatRequest, principal: Principal, *,
 
     retrieval_status, citations = collect_rag_evidence(result.tool_traces)
 
+    # Structured stop reason for the streaming client; ChatResponse has no such
+    # field, and inferring it from the answer text would be guesswork.
+    await emit_event(on_event, STOP, {"stop_reason": result.stop_reason})
+
     # 6. 异步记录离线意图标签（H6-2）。标签不参与路由、工具、Policy 或回复；
     #    写失败只记日志，不影响已生成的响应。
     if _intent_label_store is not None:
@@ -639,24 +643,32 @@ async def _sse_frames(queue: "asyncio.Queue", task: "asyncio.Task",
     Closing this generator (client disconnect) must not cancel ``task``:
     memory writes, checkpoints and action receipts still have to complete.
     """
-    seq = 1
-    yield _sse_frame("request", {"request_id": request_id, "conv_id": conv_id,
-                                 "topology": "single", "event_version": EVENT_VERSION}, seq)
+    seq = 0
     try:
+        # Inside the try: a client that disconnects before reading anything must hit
+        # the same keep-alive path as one that disconnects mid-stream.
+        seq += 1
+        yield _sse_frame("request", {"request_id": request_id, "conv_id": conv_id,
+                                     "topology": "single", "event_version": EVENT_VERSION}, seq)
         while True:
             getter = asyncio.ensure_future(queue.get())
-            await asyncio.wait({getter, task}, return_when=asyncio.FIRST_COMPLETED)
-            if getter.done():
-                event, payload = getter.result()
-                seq += 1
-                yield _sse_frame(event, payload, seq)
-                continue
-            getter.cancel()
-            while not queue.empty():
-                event, payload = queue.get_nowait()
-                seq += 1
-                yield _sse_frame(event, payload, seq)
-            break
+            try:
+                await asyncio.wait({getter, task}, return_when=asyncio.FIRST_COMPLETED)
+                item = getter.result() if getter.done() and not getter.cancelled() else None
+            finally:
+                # Cancellation of this generator must not orphan a pending queue read:
+                # it would hold the queue (and its buffered payloads) until shutdown.
+                if not getter.done():
+                    getter.cancel()
+            if item is None:
+                while not queue.empty():
+                    event, payload = queue.get_nowait()
+                    seq += 1
+                    yield _sse_frame(event, payload, seq)
+                break
+            event, payload = item
+            seq += 1
+            yield _sse_frame(event, payload, seq)
     finally:
         if not task.done():
             _stream_tasks.add(task)
@@ -666,11 +678,15 @@ async def _sse_frames(queue: "asyncio.Queue", task: "asyncio.Task",
 async def chat_stream(req: ChatRequest, principal: Principal = Depends(get_principal)):
     """一次对话的 SSE 进度流。
 
-    事件：request → step/tool/policy/approval… → answer → final（失败为 error）。
-    ``answer`` 与 ``/chat`` 的 ``response`` 完全相同，且只推送一次。
+    事件：request → step/tool/policy/approval… → stop → answer → final（失败为 error）。
+    ``answer`` 与 ``/chat`` 的 ``response`` 完全相同，且只推送一次；``stop`` 携带
+    轮级停止原因，因为 ``ChatResponse`` 没有该字段。
     """
     if _orchestrator is None or _memory is None:
         raise HTTPException(503, "服务未就绪")
+    # Fail as a normal HTTP status, not as a 200 stream with an error frame: an SSE
+    # client that ignores frames would otherwise read an auth failure as success.
+    customer_identity(principal, req.user_id)
 
     request_id = uuid.uuid4().hex[:8]
     conv_id = req.conv_id or str(uuid.uuid4())
@@ -702,7 +718,10 @@ async def chat_stream(req: ChatRequest, principal: Principal = Depends(get_princ
                                  "retryable": False})
             return
         await emit("answer", {"text": chat_response.response})
-        await emit("final", chat_response.model_dump())
+        # JSON mode, not python mode: python-mode leaves datetime/Decimal objects that
+        # json.dumps(default=str) renders as "2026-10-02 00:00:00+00:00", which is not
+        # what /chat returns and not parseable by a strict ISO client.
+        await emit("final", chat_response.model_dump(mode="json"))
 
     task = asyncio.create_task(pipeline())
     _stream_tasks.add(task)
@@ -1046,19 +1065,23 @@ def _render_tools(tools: List[Dict[str, Any]]) -> str:
             f"<tbody>{rows}</tbody></table>")
 
 
+def _render_step(step: Dict[str, Any]) -> str:
+    tags = [f"{step.get('latency_ms')} ms",
+            f"in {step.get('input_tokens')} / out {step.get('output_tokens')}"]
+    # Only the step that ended the turn carries a stop reason; intermediate steps
+    # legitimately have none, so do not label them "in progress" forever.
+    if step.get("stop_reason"):
+        tags.append(str(step["stop_reason"]))
+    tag_html = "".join(f"<span class=\"tag\">{_esc(tag)}</span>" for tag in tags)
+    return ("<section class=\"step\">"
+            f"<h2>step {_esc(step.get('step'))}{tag_html}</h2>"
+            f"{_render_tools(step.get('tools') or [])}"
+            "</section>")
+
+
 def _render_trace(trace: Dict[str, Any]) -> str:
     steps = trace.get("steps") or []
-    cards = "".join(
-        "<section class=\"step\">"
-        f"<h2>step {_esc(step.get('step'))}"
-        f"<span class=\"tag\">{_esc(step.get('latency_ms'))} ms</span>"
-        f"<span class=\"tag\">in {_esc(step.get('input_tokens'))} / "
-        f"out {_esc(step.get('output_tokens'))}</span>"
-        f"<span class=\"tag\">{_esc(step.get('stop_reason') or 'in progress')}</span></h2>"
-        f"{_render_tools(step.get('tools') or [])}"
-        "</section>"
-        for step in steps
-    )
+    cards = "".join(_render_step(step) for step in steps)
     if not steps:
         cards = "<p class=\"meta\">该请求没有记录到按步轨迹。</p>"
     warning = ""

@@ -138,6 +138,8 @@ def render(name: str, message: str, frames, writes) -> str:
             summary = f"decision={data['decision']} status={data['status']}"
         elif event == "approval":
             summary = f"action_id={data['action_id']} status={data['status']}"
+        elif event == "stop":
+            summary = f"stop_reason={data['stop_reason']}"
         elif event == "answer":
             summary = data["text"]
         elif event == "final":

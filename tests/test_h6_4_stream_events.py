@@ -86,6 +86,20 @@ def test_events_never_carry_prompt_or_memory_text():
     assert "事实充分性" not in blob
 
 
+def test_tool_arguments_echoing_internal_markers_are_redacted_in_events():
+    """The model picks tool arguments; the answer guard must cover them too."""
+    marker = "[事实充分性与回答边界]"
+    runtime = runtime_with([
+        {"tool_calls": [{"name": "get_order", "input": {"order_id": marker}}]},
+        {"text": "已处理。"},
+    ])
+    events, sink = recorder()
+    run(runtime, request("查订单", sink=sink))
+    tool = next(payload for name, payload in events if name == "tool")
+    assert marker not in json.dumps(tool, ensure_ascii=False)
+    assert tool["parameter_summary"] == {"redacted": "prompt_marker"}
+
+
 def test_write_action_streams_policy_and_approval_events():
     runtime = runtime_with([
         {"tool_calls": [{"name": "request_refund",
@@ -105,6 +119,22 @@ def test_write_action_streams_policy_and_approval_events():
     approval = next(payload for name, payload in events if name == "approval")
     assert approval["status"] == "awaiting_approval"
     assert approval["action_id"]
+
+
+def test_refused_tool_call_appears_in_the_stream_like_in_the_trace():
+    """Loop detection refuses a call; the stream must show it, not silently drop it."""
+    script = [{"tool_calls": [{"name": "get_order",
+                               "input": {"order_id": "ORD-1001"}}]}] * 3
+    runtime = runtime_with(script)
+    events, sink = recorder()
+    result = run(runtime, request(sink=sink))
+
+    assert result.stop_reason == "loop_detected"
+    streamed = [payload for name, payload in events if name == "tool"]
+    recorded = [tool for step in runtime.get_tool_trace(result.request_id)["steps"]
+                for tool in step["tools"]]
+    assert len(streamed) == len(recorded)
+    assert streamed[-1]["error_code"] == "loop_detected"
 
 
 def test_failing_sink_never_breaks_the_turn():

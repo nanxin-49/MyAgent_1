@@ -78,6 +78,7 @@
         (d.success ? "ok" : (d.error_code || "失败"));
       case "policy": return `Policy ${d.decision} · ${d.status}`;
       case "approval": return `审批 ${d.status} · ${d.action_id}`;
+      case "stop": return `停止原因 ${d.stop_reason}`;
       case "answer": return "回答已生成（已通过一致性检查）";
       default: return frame.event;
     }

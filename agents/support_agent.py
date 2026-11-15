@@ -1,6 +1,7 @@
 """Production Single Support Agent, with backend-owned A02 handoff receipts."""
 from dataclasses import dataclass, replace, field
 from collections import deque
+from datetime import datetime
 import re
 import time
 
@@ -238,7 +239,8 @@ class SupportRuntime:
                                context_rounds=response.context_rounds,
                                consistency_warnings=response.consistency_warnings,
                                steps=response.steps)
-        self._traces.append({"request_id": req.request_id, "topology": "single", "agent_type": "support",
+        self._traces.append({"request_id": req.request_id, "timestamp": datetime.now().isoformat(),
+            "topology": "single", "agent_type": "support",
             "intent": None, "primary_agent": None, "supporting_agents": None,
             "routing_reason": None, "routing_confidence": None,
             "deprecated_fields": ["primary_agent", "supporting_agents", "routing_reason", "routing_confidence"],

@@ -17,6 +17,7 @@
 """
 import asyncio
 from core.auth import Principal
+from core.content_guard import prompt_marker_hits
 from core.context_budget import compose_context, compress_messages, estimate_tokens
 from core.harness import HarnessConfig
 from core.model_observation import model_events
@@ -423,7 +424,10 @@ class BaseAgent:
                     skipped = self._skipped_trace(req, name, tool_use_id, args,
                                                   "loop_detected", spec)
                     tool_traces.append(skipped)
-                    model_step["tools"].append(summarize_tool_trace(skipped))
+                    skipped_summary = summarize_tool_trace(skipped)
+                    model_step["tools"].append(skipped_summary)
+                    # The trace records the refused call; the stream must agree.
+                    await emit_event(req.on_event, TOOL, {"step": round_no, **skipped_summary})
                     model_step["stop_reason"] = stop_reason.value
                     self._last_tools_used = list(tools_used)
                     self._last_tool_traces = list(tool_traces)
@@ -433,7 +437,10 @@ class BaseAgent:
                     skipped = self._skipped_trace(req, name, tool_use_id, args,
                                                   "budget_exhausted", spec)
                     tool_traces.append(skipped)
-                    model_step["tools"].append(summarize_tool_trace(skipped))
+                    skipped_summary = summarize_tool_trace(skipped)
+                    model_step["tools"].append(skipped_summary)
+                    # The trace records the refused call; the stream must agree.
+                    await emit_event(req.on_event, TOOL, {"step": round_no, **skipped_summary})
                     model_step["stop_reason"] = stop_reason.value
                     self._last_tools_used = list(tools_used)
                     self._last_tool_traces = list(tool_traces)
@@ -564,7 +571,13 @@ class BaseAgent:
                 tool_summary = summarize_tool_trace(tool_traces[-1],
                                                     aux_model_calls=aux_model_calls)
                 model_step["tools"].append(tool_summary)
-                await emit_event(req.on_event, TOOL, {"step": round_no, **tool_summary})
+                tool_event = {"step": round_no, **tool_summary}
+                if prompt_marker_hits(json.dumps(tool_event, ensure_ascii=False,
+                                                 default=str)):
+                    # The model chose these argument values; the H6-2 echo guard only
+                    # covered the answer. Do not put internal instructions on the wire.
+                    tool_event["parameter_summary"] = {"redacted": "prompt_marker"}
+                await emit_event(req.on_event, TOOL, tool_event)
                 if action_result is not None:
                     await emit_event(req.on_event, POLICY, {
                         "step": round_no,

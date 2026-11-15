@@ -24,6 +24,7 @@ TOOL = "tool"
 POLICY = "policy"
 APPROVAL = "approval"
 ANSWER = "answer"
+STOP = "stop"
 FINAL = "final"
 ERROR = "error"
 

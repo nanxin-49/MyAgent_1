@@ -91,6 +91,40 @@ def test_unknown_request_id_is_404(viewer):
     assert http().get("/trace/view", params={"request_id": "nope"}).status_code == 404
 
 
+def test_non_terminal_step_is_not_labelled_in_progress(viewer):
+    viewer()
+    page = http().get("/trace/view", params={"request_id": "h64trace"}).text
+    # Step 1 selected tools and legitimately has no stop_reason; step 2 ended the turn.
+    assert "in progress" not in page
+    assert "completed" in page
+
+
+def test_request_id_is_escaped_in_href_and_title(viewer):
+    hostile = '"><script>x</script>'
+    trace = trace_fixture()
+    trace["request_id"] = hostile
+    viewer([trace])
+    page = http().get("/trace/view", params={"request_id": hostile}).text
+    assert "<script>x</script>" not in page
+    assert "&lt;script&gt;" in page
+
+
+def test_runtime_traces_carry_a_timestamp_for_the_list_view():
+    """Guard against the list page's time column silently going blank again."""
+    import asyncio
+
+    from agents.agent_orchestrator import Request
+    from agents.support_agent import SupportRuntime
+    from evaluation.scripted_model import ScriptedModel
+    from tests.auth_helpers import customer
+
+    runtime = SupportRuntime("t", "t", client=ScriptedModel([{"text": "您好。"}]))
+    principal = customer("customer-1")
+    result = asyncio.run(runtime.run(Request("你好", principal.customer_id, "c",
+                                             principal=principal)))
+    assert runtime.get_tool_trace(result.request_id)["timestamp"]
+
+
 def test_trace_view_escapes_recorded_values(viewer):
     trace = trace_fixture()
     trace["steps"][0]["tools"][0]["parameter_summary"] = {"order_id": "<script>x</script>"}

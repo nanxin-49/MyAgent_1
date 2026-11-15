@@ -294,6 +294,7 @@ step 1 · finished · 820 ms
 工具 request_refund · dangerous · ok
 Policy require_approval · awaiting_approval
 审批 awaiting_approval · act_xxxxxxxx
+停止原因 awaiting_approval
 回答已生成（已通过一致性检查）
 final 已收到
 ```
@@ -305,6 +306,7 @@ final 已收到
 - [ ] 进度是**逐条**出现的，不是等最后一次性刷出来（若一次刷出，见 4.4 第一条）
 - [ ] 进度面板里**没有回答正文**——只有「回答已生成（已通过一致性检查）」
 - [ ] 回答里不出现「退款已完成 / 已到账」这类宣称；800 元应当停在待审批
+- [ ] 出现「停止原因 awaiting_approval」一行，且它在「回答已生成」之前
 - [ ] `final` 之后才出现完整卡片；卡片里的 Action 状态是 `awaiting_approval`
 - [ ] Network 面板里 `/chat/stream` 的响应是 `text/event-stream`，且能看到 `event:` / `data:` 帧
 - [ ] 直接 `curl` 再验一次（见 4.5），排除前端问题
