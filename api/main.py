@@ -38,6 +38,7 @@ from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from actions import ActionResult
+from actions.models import ActionStatus
 from core.handoff import HandoffResult
 
 load_dotenv()
@@ -811,6 +812,64 @@ async def internal_tool_call(body: ToolCallRequest, principal: Principal = Depen
         "suggested_action": execution.suggested_action,
         "result": execution.agent_payload(),
     }
+
+
+# ── 运营只读队列（H7-1）────────────────────────────────────────────────────────
+# 审批队列与交接队列。两者都只返回摘要：足够审批和跳转，不暴露执行载荷。
+
+def _require_operator(principal: Principal = Depends(get_principal)) -> Principal:
+    if not ({"admin", "reviewer"} & principal.roles):
+        raise HTTPException(403, "需要审核或管理权限")
+    return principal
+
+
+def _action_summary(action) -> Dict[str, Any]:
+    decision = action.policy_decision
+    return {
+        "action_id": action.action_id,
+        "action_type": action.action_type.value,
+        "status": action.status.value,
+        "user_id": action.user_id,
+        "order_id": action.order_id,
+        "amount": None if action.amount is None else str(action.amount),
+        "policy_decision": decision.decision.value if hasattr(decision.decision, "value")
+                           else str(decision.decision),
+        "reason_code": decision.reason_code,
+        "policy_version": action.policy_version,
+        "request_id": action.request_id,
+        "created_at": action.created_at.isoformat(),
+        "updated_at": action.updated_at.isoformat(),
+        "reviewed_by": action.reviewed_by,
+        "execution_attempted_at": (action.execution_attempted_at.isoformat()
+                                   if action.execution_attempted_at else None),
+    }
+
+
+@app.get("/actions", tags=["Actions"])
+async def list_actions(status: Optional[str] = None, limit: int = 50,
+                       principal: Principal = Depends(_require_operator)):
+    """Approval queue. A reviewer only sees their ``review_customers``."""
+    if _action_service is None:
+        raise HTTPException(503, "服务未就绪")
+    if status is not None and status not in {value.value for value in ActionStatus}:
+        raise HTTPException(422, {"error_code": "invalid_status",
+                                  "message": f"未知的 status：{status}"})
+    scope = None if "admin" in principal.roles else set(principal.review_customers)
+    actions = _action_service.list_actions(status=status, limit=limit, customer_ids=scope)
+    return {"items": [_action_summary(action) for action in actions],
+            "count": len(actions)}
+
+
+@app.get("/handoffs", tags=["Handoff"])
+async def list_handoffs(limit: int = 50,
+                        principal: Principal = Depends(_require_operator)):
+    """Hand-off records. Process-local by design; see docs/limitations.md."""
+    service = getattr(_orchestrator, "handoff_service", None)
+    if service is None or not hasattr(service, "list_recent"):
+        raise HTTPException(503, "服务未就绪")
+    scope = None if "admin" in principal.roles else set(principal.review_customers)
+    records = service.list_recent(limit=limit, owners=scope)
+    return {"items": records, "count": len(records)}
 
 
 @app.get("/handoffs/{handoff_id}", tags=["Handoff"])

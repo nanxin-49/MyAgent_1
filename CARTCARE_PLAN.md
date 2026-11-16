@@ -15,6 +15,7 @@
 | G4 | 检查点与中断恢复、已知风险收口 | 1 周 |
 | G5 | 交付与展示（**可投递检查点**） | 1 周 |
 | G6 | 增强项，G5 完成后边投边做 | 每项 2–4 天 |
+| G7 | 界面与运营台（演示可用性） | 1.5 天 |
 
 - **超时规则**：某阶段实际耗时超过时间盒 50% 时，Claude 在 REPORT 中提出收窄范围的建议，由用户决定是否 `cut`。
 - **压缩到 6 周的方案**：砍掉 H4-3 中的 N14；H3-3 只做统计不做压缩；H5-3 压到 2 分钟。
@@ -71,9 +72,13 @@
 | H6-1 | 标准 MCP Server | G6 | H5-1 | 3 天 | done | [H6-1](docs/reports/H6-1.md) |
 | H6-2 | 提示词注入防护与范围兜底 | G6 | H5-1 | 3 天 | done | [H6-2](docs/reports/H6-2.md) |
 | H6-3 | 多模型对比与成本优化 | G6 | H5-1 | 3 天 | cut | |
-| H6-4 | 流式输出 / 可观测平台（可选） | G6 | H5-1 | 3 天 | verify | [H6-4](docs/reports/H6-4.md) |
+| H6-4 | 流式输出 / 可观测平台（可选） | G6 | H5-1 | 3 天 | done | [H6-4](docs/reports/H6-4.md) |
+| H7-1 | 商家端只读列表接口（GET /actions、GET /handoffs） | G7 | H5-1 | 0.5 天 | verify | [H7-1](docs/reports/H7-1.md) |
+| H7-2 | 商家端控制台 /console（审批队列 / 轨迹 / 知识库） | G7 | H7-1 | 1 天 | todo | |
 
 G6 的任务必须在 G5 全部完成后才开始。
+
+G7 是用户端/商家端演示界面的收口，不改变 Agent 行为；它只调用既有接口，新增接口也必须是只读的。
 
 ---
 
@@ -339,6 +344,29 @@ G6 的任务必须在 G5 全部完成后才开始。
 - SSE 流式输出；接入 Langfuse 或 OpenTelemetry。仅在前三项完成后进行。
 
 ---
+
+### H7-1 商家端只读列表接口
+
+- **目标**：给商家端控制台提供真实的排队视图，而不是从最近若干条内存 Trace 里拼。
+- **步骤**：
+  1. `ActionStore` 增加 `list_recent(status, limit)`：内存实现排序过滤；Redis 实现 `SCAN` + 过滤 + 排序（`_SCAN_CAP` 有界，无二级索引）。
+  2. `ActionService.list_actions(status, limit, customer_ids)`：评审员按 `review_customers` 收窄，先过滤后截断。
+  3. `HandoffService.list_recent(limit, owners)`：进程内记录，按 owner 收窄。
+  4. `GET /actions`、`GET /handoffs`：`admin` 或 `reviewer` 可读，客户 403；只返回摘要，不含执行载荷。
+- **验收**：权限（admin 全量、reviewer 只读自己的客户、客户 403）、状态过滤、空队列、非法状态 422、服务未就绪 503。
+- **禁止**：返回 `execution_result`、`idempotency_key` 或响应原文；把列表做成可写入口。
+
+### H7-2 商家端控制台
+
+- **目标**：`/console` 页面承载审批队列、轨迹浏览与知识库状态。
+- **步骤**：
+  1. 概览条（请求量/成功率/p95/待审批数）读 `/monitor`。
+  2. 审批页签读 `GET /actions`，批准/拒绝/恢复只调用既有 `/actions/{id}/*`。
+  3. 轨迹页签读 `/trace/tools` 与 `/trace/tool/{id}`，按步时间线。
+  4. 知识库页签读 `/knowledge/stats`、`/search`。
+  5. 凭据沿用启动脚本的票据注入，页面按角色取用。
+- **验收**：商家端只能通过既有接口改状态；页面不推断动作结果；审批队列与 H7-1 返回一致。
+- **禁止**：在页面里实现 Policy、直接执行动作、缓存审批结果做乐观更新。
 
 ## 5. REPORT 模板
 

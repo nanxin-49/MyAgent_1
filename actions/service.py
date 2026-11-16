@@ -168,6 +168,20 @@ class ActionService:
                 return self._result(action, reused=True)
             return self._invalid_transition(action, "resume")
 
+    def list_actions(self, *, status: str | None = None, limit: int = 50,
+                     customer_ids: set[str] | None = None) -> list[PendingAction]:
+        """Read-only queue view. ``customer_ids`` scopes a reviewer to their customers.
+
+        Over-fetches before scoping so a reviewer's page is not silently shortened by
+        other customers' actions.
+        """
+        with self._lock:
+            candidates = self._store.list_recent(status=status, limit=200)
+        if customer_ids is not None:
+            candidates = [action for action in candidates
+                          if action.user_id in customer_ids]
+        return candidates[:max(1, min(int(limit), 200))]
+
     def get(self, action_id: str, *, user_id: str, principal: Principal | None = None) -> ActionResult:
         denied = self._customer_gate(principal, user_id)
         if denied:

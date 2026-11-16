@@ -1,6 +1,7 @@
 """Redis-backed action and checkpoint stores for single-instance persistence."""
 from __future__ import annotations
 
+import logging
 from threading import RLock
 
 from redis import Redis
@@ -9,7 +10,10 @@ from core.checkpoint import ActionCheckpoint, CheckpointStore
 from .models import PendingAction
 from .store import ActionStore
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_ACTION_PREFIX = "cartcare:actions"
+_SCAN_CAP = 5000
 DEFAULT_CHECKPOINT_PREFIX = "cartcare:checkpoints"
 
 # Atomic idempotency binding: never let two action IDs share one key.
@@ -66,6 +70,33 @@ class RedisActionStore(ActionStore):
             raise IdempotencyConflict(
                 f"idempotency key {action.idempotency_key!r} is bound to another action")
         return action
+
+    def list_recent(self, *, status: str | None = None,
+                    limit: int = 50) -> list[PendingAction]:
+        """SCAN the action keys, then filter and sort in memory.
+
+        There is no secondary index, so the cost is O(keys). ``_SCAN_CAP`` bounds it;
+        a real deployment would keep a per-status sorted set instead.
+        """
+        found: list[PendingAction] = []
+        for scanned, key in enumerate(self._client.scan_iter(
+                match=f"{self._prefix}:action:*", count=500)):
+            if scanned >= _SCAN_CAP:
+                break
+            raw = self._client.get(key)
+            if raw is None:
+                continue
+            try:
+                action = PendingAction.model_validate_json(raw)
+            except ValueError:
+                # A key written by an older shape must not take the whole queue down.
+                logger.warning("action_list_skipped_unreadable key=%s", key)
+                continue
+            if status is not None and action.status.value != status:
+                continue
+            found.append(action)
+        found.sort(key=lambda action: (action.created_at, action.action_id), reverse=True)
+        return found[:max(1, min(int(limit), 200))]
 
     def close(self) -> None:
         self._client.close()

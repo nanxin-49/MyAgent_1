@@ -57,6 +57,13 @@ CartCare 是 Agent Harness 与演示用客服 Agent，不是生产客服系统�
 - 旧 `ECHOMIND_*` 环境变量仍作为回退；历史 hardening 脚本仍引用旧容器名，属于历史证据，不是当前运行路径。
 - 演示执行会改变当前进程内业务状态；新建会话不重置业务后端，重复退款/取消未必得到首次结果。
 
+## 运营台与队列
+
+- `GET /actions` 没有二级索引，Redis 实现是 `SCAN` 全量后过滤，`_SCAN_CAP=5000` 之上会被截断；对象多了以后需要按状态维护有序集合。
+- `GET /handoffs` 读的是 `HandoffService` 的**进程内**记录：重启即丢，与动作/检查点的 Redis 持久化不是一回事。它只用于演示排队视图，不能当作交接工单系统。
+- 队列返回摘要（动作类型、状态、订单号、金额、策略结论、request_id），不含 `execution_result`、`idempotency_key` 或响应原文；审批仍走既有接口。
+- 评审员只能看到 `review_customers` 范围内的动作和交接；`admin` 看全量。
+
 ## 相关文档
 
 - [架构与边界](architecture.md)

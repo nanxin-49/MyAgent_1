@@ -501,3 +501,14 @@
 - **测试**：Node 23 passed（更新断言以匹配新文案与结构，新增稳定的 `data-command` 测试钩子）；`pytest` **915 passed / 12 skipped**；`git diff --check` 通过。
 - **实测**：用服务端真实返回的 `core.js`/`customer.js` + 真实注入凭据 + 真实 `scenarios.json` 在 Node 里跑一遍：身份下拉 2 项、客户 token 已填、场景 10 个、凭据提示正确。
 - **后续（P2）**：商家端 `/console` 与两个只读列表接口（`GET /actions`、`GET /handoffs`）——已获用户批准，本轮未做。
+
+## 2026-11-16 — H7-1 商家端只读列表接口
+
+- **新增**：`GET /actions?status=&limit=` 与 `GET /handoffs?limit=`（admin 或 reviewer 可读，客户 403）。只返回摘要：动作类型、状态、订单号、金额、策略结论、request_id、时间；**不含** `execution_result`、`idempotency_key` 或响应原文。
+- **实现**：`ActionStore.list_recent`（内存排序过滤；Redis 用 `SCAN` + 过滤，`_SCAN_CAP=5000`，坏键跳过并记 warning）、`ActionService.list_actions`（先按评审员的 `review_customers` 过滤再截断）、`HandoffService.list_recent`（按 owner 收窄）。
+- **过程中修掉两个真问题**：`self._SCAN_CAP` 引用错误（AttributeError）、桩客户端未按 `match` 过滤导致坏键进入解析。
+- **测试**：新增 `tests/test_h7_1_listing.py` 10 条；变异测试覆盖权限门、范围收窄、状态过滤（store 与 API 两侧）、交接范围，全部能变红。全量 `pytest` **925 passed / 12 skipped**；Node **23 passed**；`git diff --check` 通过。
+- **文档**：`docs/limitations.md` 增「运营台与队列」（SCAN 上限、交接记录进程内、无分页游标）；`CARTCARE_PLAN.md` 新增 G7 阶段与 H7-1/H7-2 任务定义。
+- **限制**：队列只有 `limit` 没有游标；`/handoffs` 重启即丢。
+- **报告**：`docs/reports/H7-1.md`。
+- **状态**：H7-1 `todo → verify`。
