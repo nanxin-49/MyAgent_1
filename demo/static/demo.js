@@ -235,7 +235,7 @@
       if (!name.startsWith("customer-")) continue;
       const option = element("option", name);
       option.value = token;
-      option.dataset = {identity: name};
+      option.setAttribute("data-identity", name);
       select.append(option);
     }
   }
@@ -283,7 +283,7 @@
     // so the two can never be mismatched (a 403 in the old flow).
     const select = event.target;
     const chosen = select.selectedOptions?.[0] ?? null;
-    const name = chosen?.dataset?.identity;
+    const name = chosen?.getAttribute?.("data-identity");
     if (!name) return;
     $("user-id").value = name;
     $("customer-token").value = select.value;
@@ -291,9 +291,16 @@
     $("status").textContent = `已切换身份 ${name}`;
   });
   function syncInjectedCredentials() {
-    const injected = applyWindowCredentials() || applyInjectedCredentials();
-    fillIdentityOptions(injected);
-    return injected;
+    try {
+      const injected = applyWindowCredentials() || applyInjectedCredentials();
+      fillIdentityOptions(injected);
+      return injected;
+    } catch (error) {
+      // Optional convenience only: never let it abort the rest of the page.
+      const note = $("credential-source");
+      if (note) note.textContent = "凭据自动填入失败，请手动粘贴：" + error.message;
+      return null;
+    }
   }
   syncInjectedCredentials();
   // Opening /demo#demo-creds=… while a /demo tab already exists is a same-document

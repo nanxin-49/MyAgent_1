@@ -6,7 +6,13 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../demo/static/demo.js'), 'utf8');
 class Element {
-  constructor(tag) {this.tagName = tag; this.children = []; this.events = {}; this.textContent = ''; this.value = '';}
+  constructor(tag) {this.tagName = tag; this.children = []; this.events = {}; this.textContent = ''; this.value = ''; this.attributes = {};}
+  // Getter-only on purpose: browsers expose dataset as a read-only DOMStringMap, so
+  // `el.dataset = {…}` throws in strict mode. The fake must behave the same or it
+  // hides exactly the class of bug that broke page init.
+  get dataset() {return this._dataset || (this._dataset = {});}
+  setAttribute(name, value) {this.attributes[name] = String(value);}
+  getAttribute(name) {return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;}
   append(...els) {this.children.push(...els);}
   prepend(el) {this.children.unshift(el);}
   addEventListener(event, handler) {this.events[event] = handler;}
@@ -31,7 +37,7 @@ function browser(responses = [], browserOptions = {}) {
     const el = new Element(tag); all.push(el); return el;
   }, querySelectorAll: () => all}, fetch: async (url, init) => {
     requests.push({url, headers: init?.headers, body: init?.body ? JSON.parse(init.body) : undefined});
-    const result = url.includes('scenarios.json') ? [] : responses.shift();
+    const result = url.includes('scenarios.json') ? (browserOptions.scenarios || []) : responses.shift();
     if (result instanceof Error) throw result;
     if (result && result.stream) return {ok: true, status: 200, body: streamBody(result.stream)};
     return {ok: true, status: 200, json: async () => result, text: async () => JSON.stringify(result)};
@@ -151,6 +157,21 @@ test('credentials inlined by the server are applied on load', () => {
   assert.equal(b.requests.filter(r => r.url === '/demo-config').length, 0);
 });
 
+test('injecting credentials must not stop the rest of the page from initialising', async () => {
+  // Regression: option.dataset = {…} throws in strict mode, which used to abort the
+  // whole IIFE after the tokens were filled — the scenario buttons never rendered.
+  const creds = {'customer-1': 'c1', 'customer-2': 'c2', reviewer: 'r', admin: 'a'};
+  const scenarios = [{label: '场景 A', message: 'm', user_id: 'customer-1'}];
+  const b = browser([], {windowCreds: creds, scenarios});
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(b.ids['customer-token'].value, 'c1');
+  assert.equal(b.ids.identity.children.length, 2);
+  assert.equal(b.ids.scenarios.children.length, 1);
+  assert.equal(b.ids.scenarios.children[0].textContent, '场景 A');
+  assert.equal(b.handlers.submit ? 'bound' : '', '');   // no-op: keeps the handler contract explicit
+});
+
 test('without inlined credentials the page stays on manual paste', () => {
   const b = browser();
   assert.equal(b.ids['customer-token'].value, '');
@@ -181,6 +202,7 @@ test('choosing an identity sets both user_id and the matching token', () => {
   const payload = Buffer.from(JSON.stringify(creds), 'utf8').toString('base64url');
   const b = browser([], {hash: '#demo-creds=' + payload});
   const option = b.ids.identity.children.find(o => o.textContent === 'customer-2');
+  assert.equal(option.getAttribute('data-identity'), 'customer-2');
   b.ids.identity.selectedOptions = [option];
   b.ids.identity.value = option.value;
   b.ids['identity'].events.change({target: b.ids.identity});

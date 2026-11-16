@@ -482,3 +482,12 @@
 - **修复**：`SingleSupportAgent.handle` 的确定性交接分支发 `tool` 帧，`step=0` 表示"确定性门控、该轮无模型步骤"，协议文档已注明。
 - **验证**：同一请求现在得到 `request → tool(request_handoff, write) → stop(completed) → answer → final`，`handoff_created=True`；去掉该行则新测试变红。
 - **全量**：`pytest` **915 passed / 12 skipped**；Node **22 passed**；`git diff --check` 通过。
+
+## 2026-11-15 — 修复场景按钮消失（严格模式只读属性赋值）
+
+- **现象**：这一版页面里「选择场景」下的按钮全部不见，但凭据填充正常。
+- **根因**：`option.dataset = {identity: name}` 在严格模式下给只读的 `dataset` 赋值会抛 `TypeError`，而该行在页面初始化的中段——异常把整个 IIFE 打断，后面的场景按钮渲染（最后一段）从未执行。
+- **修复**：改用 `setAttribute("data-identity", …)` / `getAttribute(…)`；并把凭据注入包在 `try/catch` 里——可选功能失败不允许拖垮整页。
+- **测试**：假 DOM 的 `Element` 现在把 `dataset` 建模为只读访问器（与浏览器一致），并新增回归用例「注入凭据后场景按钮仍渲染」。用旧代码跑，**5 条用例变红**。
+- **实测**：用服务端真实返回的 `demo.js` + 真实注入凭据 + 真实 `scenarios.json` 在 Node 里跑一遍：身份下拉 2 项、客户 token 已填、**场景按钮 10 个**（首个 `FAQ / policy`）。
+- **全量**：`pytest` **915 passed / 12 skipped**；Node **23 passed**；`git diff --check` 通过。
