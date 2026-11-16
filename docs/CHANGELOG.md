@@ -475,3 +475,10 @@
 - **实测**：真实 HTTP 下带票据的 `/demo` 200 + `no-store` + 内联脚本与启动脚本 token 完全一致；不带票据的页面不含任何凭据。
 - **测试**：`tests/test_demo_launcher_injection.py` 5 条（票据不匹配、无启动脚本、畸形载荷、脚本闭合转义）；Node 22 条（内联注入与手动回退）。
 - **全量**：`pytest` **914 passed / 12 skipped**；Node **22 passed**；`git diff --check` 通过。
+
+## 2026-11-15 — 确定性转人工在流里补发工具帧
+
+- **发现**：实测 `/chat/stream` 发「请帮我转人工客服」时，事件是 `request → stop → answer → final`，**没有任何 tool 帧**，但回答里交接记录确实创建了。原因：`tool` 帧只在 `_call_llm` 的工具循环里发，而明确转人工走的是确定性门控（不调模型）。
+- **修复**：`SingleSupportAgent.handle` 的确定性交接分支发 `tool` 帧，`step=0` 表示"确定性门控、该轮无模型步骤"，协议文档已注明。
+- **验证**：同一请求现在得到 `request → tool(request_handoff, write) → stop(completed) → answer → final`，`handoff_created=True`；去掉该行则新测试变红。
+- **全量**：`pytest` **915 passed / 12 skipped**；Node **22 passed**；`git diff --check` 通过。

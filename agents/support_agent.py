@@ -15,6 +15,8 @@ from core.harness import HarnessConfig
 from core.output_consistency import evaluate_action_claims
 from core.content_guard import prompt_marker_hits
 from core.scope_guard import detect_scope, scope_boundary_reply
+from core.step_trace import summarize_tool_trace
+from core.stream_events import TOOL, emit as emit_event
 from core.tool_contract import execute_tool
 from agents.tools import build_handoff_tools
 from agents.agent_orchestrator import AgentResponse
@@ -72,6 +74,10 @@ class SingleSupportAgent(BaseAgent):
                      "error_code": execution.error_code, "error_type": execution.error_type,
                      "retryable": False, "latency_ms": execution.latency_ms,
                      "handoff_result": req.handoff.model_dump()}
+            # Deterministic gate: no model step, so the frame carries step 0. Without
+            # this the stream would show a hand-off turn with no tool call at all.
+            await emit_event(req.on_event, TOOL,
+                             {"step": 0, **summarize_tool_trace(trace)})
             response = AgentResponse(self.agent_type, "", execution.success,
                                      tools_used=[spec.name], tool_traces=[trace],
                                      stop_reason="completed")

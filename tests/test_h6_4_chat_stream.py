@@ -175,6 +175,21 @@ def test_final_frame_serialises_timestamps_exactly_like_chat(streamed):
     assert stable(final["action_results"][0]) == stable(plain["action_results"][0])
 
 
+def test_deterministic_handoff_gate_streams_its_tool_call(streamed):
+    """The explicit-handoff path makes no model call, but it does write a record."""
+    http, _ = streamed([])                     # no scripted turns: nothing may call the model
+    events = read(http, "请帮我转人工客服")
+    names = [name for name, _ in events]
+
+    assert "step" not in names                 # deterministic gate, no model step
+    tool = [payload for name, payload in events if name == "tool"][0]
+    assert tool["tool_name"] == "request_handoff"
+    assert tool["risk_level"] == "write"
+    assert tool["step"] == 0                   # 0 = deterministic gate, not a model step
+    final = events[-1][1]
+    assert final["handoff"]["handoff_created"] is True
+
+
 def test_identity_mismatch_fails_with_http_status_not_a_stream(streamed):
     http, _ = streamed([{"text": "不会走到这里"}])
     response = TestClient(main.app, headers={"Authorization": "Bearer test-customer-2"}).post(

@@ -26,7 +26,7 @@ request → (step|tool|policy|approval)* → answer → final
 | --- | --- | --- |
 | `request` | `request_id` `conv_id` `topology` `event_version` | 第一帧；客户端用它去 `/trace/view?request_id=` 查轨迹 |
 | `step` | `step` `model` `phase`(started/finished) `input_tokens` `output_tokens` `latency_ms` `stop_reason` | 一次模型调用一帧 started、一帧 finished。`stop_reason` 是该步结束时的判断，工具循环选择工具时为 `null`；**轮级结论只看 `stop` 帧**（循环检测/预算中止发生在工具执行阶段，会晚于该步的 finished 帧） |
-| `tool` | `step` `tool_name` `risk_level` `parameter_summary` `result_summary` `success` `error_code` `latency_ms` `attempts` | 字段复用 `core.step_trace.summarize_tool_trace` |
+| `tool` | `step` `tool_name` `risk_level` `parameter_summary` `result_summary` `success` `error_code` `latency_ms` `attempts` | 字段复用 `core.step_trace.summarize_tool_trace`。`step=0` 表示确定性门控（如明确转人工）产生的调用，该轮没有模型步骤 |
 | `policy` | `tool_name` `action_id` `decision` `reason_code` `status` | 只有危险动作才有 |
 | `approval` | `action_id` `status` | 仅当 `status=awaiting_approval` |
 | `stop` | `stop_reason` | `completed` / `needs_clarification` / `awaiting_approval` / `budget_exhausted` / `unrecoverable_error` / `loop_detected`。`ChatResponse` 没有这个字段，客户端不要从回答文本猜 |
