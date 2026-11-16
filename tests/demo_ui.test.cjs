@@ -21,8 +21,10 @@ function browser(responses = [], options = {}) {
   const ids = Object.fromEntries(['chat-form','scenarios','message','user-id','conv-id','status','turns','new-conversation','customer-token','reviewer-token','admin-token','stream-mode','stream-progress','identity','credential-source','manual-credentials'].map(id => [id, new Element(id)]));
   const replaced = [];
   const all = Object.values(ids), requests = [];
-  const context = {TextDecoder, atob, replaced,
-    location: options.hash ? {hash: options.hash, pathname: '/demo', search: ''} : undefined,
+  const handlers = {};
+  const context = {TextDecoder, atob, replaced, handlers,
+    addEventListener: (name, handler) => {handlers[name] = handler;},
+    location: {hash: options.hash || '', pathname: '/demo', search: ''},
     history: {replaceState: (state, title, url) => replaced.push(url)},
     document: {getElementById: id => ids[id], createElement: tag => {
     const el = new Element(tag); all.push(el); return el;
@@ -130,6 +132,23 @@ test('launcher credentials are prefilled from the fragment and the hash is clear
   const options = b.ids.identity.children;
   assert.equal(options.map(o => o.textContent).join(','), 'customer-1,customer-2');
   assert.equal(options[1].value, 'cust-2-token');
+});
+
+test('a same-document hash change also injects credentials', () => {
+  // Reproduces the real failure: a tab already on /demo gets /demo#demo-creds=…
+  // as a same-document navigation, so the load-time init never runs.
+  const b = browser();
+  assert.equal(b.ids['customer-token'].value, '');
+  assert.ok(b.handlers.hashchange, 'page must listen for hashchange');
+
+  const creds = {'customer-1': 'cust-1-token', 'customer-2': 'cust-2-token',
+    reviewer: 'reviewer-token', admin: 'admin-token'};
+  b.location.hash = '#demo-creds=' + Buffer.from(JSON.stringify(creds), 'utf8').toString('base64url');
+  b.handlers.hashchange();
+
+  assert.equal(b.ids['customer-token'].value, 'cust-1-token');
+  assert.equal(b.ids.identity.children.map(o => o.textContent).join(','), 'customer-1,customer-2');
+  assert.equal(b.replaced.at(-1), '/demo');
 });
 
 test('choosing an identity sets both user_id and the matching token', () => {

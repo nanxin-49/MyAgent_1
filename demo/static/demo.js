@@ -276,7 +276,15 @@
     $("conv-id").value = "";
     $("status").textContent = `已切换身份 ${name}`;
   });
-  fillIdentityOptions(applyInjectedCredentials());
+  function syncInjectedCredentials() {
+    return fillIdentityOptions(applyInjectedCredentials());
+  }
+  syncInjectedCredentials();
+  // Opening /demo#demo-creds=… while a /demo tab already exists is a same-document
+  // navigation: no reload, so the init above never runs. Handle it explicitly.
+  if (typeof addEventListener === "function") {
+    addEventListener("hashchange", syncInjectedCredentials);
+  }
 
   fetch("/demo-assets/scenarios.json").then(r => {if (!r.ok) throw new Error("场景加载失败"); return r.json();}).then(scenarios => {
     for (const scenario of scenarios) {

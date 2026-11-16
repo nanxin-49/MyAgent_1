@@ -179,7 +179,11 @@ def main() -> int:
         say("[5/5] 打开浏览器")
         # The fragment carries the credentials so the page can prefill them; it is
         # never sent to the server and the page strips it from the address bar.
-        launch_url = f"{base}/demo#demo-creds={credential_fragment(tokens)}"
+        # The query string is deliberately unique per launch: without it, a browser
+        # that already has /demo open treats the fragment as a same-document
+        # navigation, never reloads the page, and the injected credentials are ignored.
+        launch_url = (f"{base}/demo?launch={int(time.time())}"
+                      f"#demo-creds={credential_fragment(tokens)}")
         if not args.no_browser:
             webbrowser.open(launch_url)
 
