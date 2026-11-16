@@ -432,3 +432,12 @@
 - **实测**：修后重跑，脚本命中 `.env REDIS_URL @ 127.0.0.1:6379`，`/ready` 通过，带 token 的 `/chat/stream` 返回 `request → step×2 → tool → step×2 → stop(completed) → answer → final`。
 - **预算**：这次验证多花 2 次模型请求（查订单走了模型），本任务累计约 19 请求 / USD 0.0073。
 - **验证**：全量 `pytest` **905 passed / 12 skipped**；Node **16 passed**；`git diff --check` 通过。
+
+## 2026-11-15 — Demo 页面凭据自动填入与身份下拉框
+
+- **问题**：每次都要从终端复制四个 token 粘贴进页面，容易漏、容易身份与 token 配错（那是 403 的常见成因）。
+- **做法**：启动脚本用 `#demo-creds=<base64url(json)>` 打开 `/demo`；`demo.js` 读到后填入三个 token、生成「演示身份」下拉框（customer-1 / customer-2），并立刻 `history.replaceState` 抹掉片段。片段不发往服务端、不进 `Referer`；手动粘贴保留在折叠区。
+- **身份切换**：选择身份会同时设置 `user_id` 与对应客户 token，避免两者不一致。
+- **测试**：`tests/demo_ui.test.cjs` 新增 3 条（片段预填并清除 hash、身份切换、无片段时保持手动模式）；新增 `tests/test_start_demo_launcher.py` 2 条（片段 URL 安全与往返、覆盖全部身份）；另做了一次 Python 编码 → 浏览器解码的交叉验证。
+- **验证**：全量 `pytest` **907 passed / 12 skipped**；Node **19 passed**；`git diff --check` 通过。
+- **注意**：已在运行的启动脚本需要重开一次才会带新链接（旧标签页没有片段，只能手动粘贴或刷新后重开）。

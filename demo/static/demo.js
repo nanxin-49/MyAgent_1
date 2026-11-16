@@ -175,6 +175,61 @@
     $("turns").prepend(card);
     return card;
   }
+  /**
+   * Launcher-injected credentials: `#demo-creds=<base64url json>`.
+   *
+   * The fragment never reaches the server (and is absent from Referer), and it is
+   * stripped from the address bar and history as soon as it is read, so the tokens
+   * do not linger in the URL. Manual paste keeps working.
+   */
+  function decodeCredentials(value) {
+    const normalised = String(value).replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalised + "=".repeat((4 - (normalised.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  function applyInjectedCredentials() {
+    if (typeof location === "undefined" || !location.hash) return null;
+    const match = /(?:^#|&)demo-creds=([^&]+)/.exec(location.hash);
+    if (!match) return null;
+    let creds = null;
+    try {
+      creds = decodeCredentials(match[1]);
+    } catch {
+      const note = $("credential-source");
+      if (note) note.textContent = "启动脚本注入的凭据无法解析，请手动粘贴。";
+      return null;
+    }
+    $("customer-token").value = creds["customer-1"] || "";
+    $("reviewer-token").value = creds.reviewer || "";
+    $("admin-token").value = creds.admin || "";
+    const note = $("credential-source");
+    if (note) note.textContent = "已从启动脚本注入一次性凭据；切换身份即可，无需粘贴。";
+    const details = $("manual-credentials");
+    if (details) details.open = false;
+    if (typeof history !== "undefined" && history.replaceState) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    return creds;
+  }
+
+  function fillIdentityOptions(creds) {
+    const select = $("identity");
+    if (!select || !creds) return;
+    for (const [name, token] of Object.entries(creds)) {
+      if (!name.startsWith("customer-")) continue;
+      const option = element("option", name);
+      option.value = token;
+      option.dataset = {identity: name};
+      select.append(option);
+    }
+  }
+
+  api.decodeCredentials = decodeCredentials;
+  api.applyInjectedCredentials = applyInjectedCredentials;
+
   api.renderTurn = renderTurn;
   api.parseSseFrames = parseSseFrames;
   api.progressLine = progressLine;
@@ -209,6 +264,20 @@
   });
   $("new-conversation").addEventListener("click", () => {$("conv-id").value = ""; $("status").textContent = "下一次请求新建会话";});
   $("user-id").addEventListener("change", () => {$("conv-id").value = "";});
+  $("identity")?.addEventListener("change", event => {
+    // Choosing a demo identity sets both the claimed user_id and its customer token,
+    // so the two can never be mismatched (a 403 in the old flow).
+    const select = event.target;
+    const chosen = select.selectedOptions?.[0] ?? null;
+    const name = chosen?.dataset?.identity;
+    if (!name) return;
+    $("user-id").value = name;
+    $("customer-token").value = select.value;
+    $("conv-id").value = "";
+    $("status").textContent = `已切换身份 ${name}`;
+  });
+  fillIdentityOptions(applyInjectedCredentials());
+
   fetch("/demo-assets/scenarios.json").then(r => {if (!r.ok) throw new Error("场景加载失败"); return r.json();}).then(scenarios => {
     for (const scenario of scenarios) {
       const button = element("button", scenario.label);

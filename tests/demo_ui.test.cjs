@@ -17,10 +17,14 @@ function streamBody(chunks) {
   return {getReader: () => ({read: async () => index < parts.length
     ? {value: parts[index++], done: false} : {value: undefined, done: true}})};
 }
-function browser(responses = []) {
-  const ids = Object.fromEntries(['chat-form','scenarios','message','user-id','conv-id','status','turns','new-conversation','customer-token','reviewer-token','admin-token','stream-mode','stream-progress'].map(id => [id, new Element(id)]));
+function browser(responses = [], options = {}) {
+  const ids = Object.fromEntries(['chat-form','scenarios','message','user-id','conv-id','status','turns','new-conversation','customer-token','reviewer-token','admin-token','stream-mode','stream-progress','identity','credential-source','manual-credentials'].map(id => [id, new Element(id)]));
+  const replaced = [];
   const all = Object.values(ids), requests = [];
-  const context = {TextDecoder, document: {getElementById: id => ids[id], createElement: tag => {
+  const context = {TextDecoder, atob, replaced,
+    location: options.hash ? {hash: options.hash, pathname: '/demo', search: ''} : undefined,
+    history: {replaceState: (state, title, url) => replaced.push(url)},
+    document: {getElementById: id => ids[id], createElement: tag => {
     const el = new Element(tag); all.push(el); return el;
   }, querySelectorAll: () => all}, fetch: async (url, options) => {
     requests.push({url, headers: options?.headers, body: options?.body ? JSON.parse(options.body) : undefined});
@@ -30,7 +34,7 @@ function browser(responses = []) {
     return {ok: true, status: 200, json: async () => result, text: async () => JSON.stringify(result)};
   }};
   vm.runInNewContext(source, context);
-  return {...context, ids, all, requests};
+  return {...context, ids, all, requests, replaced};
 }
 function text(el) {return [el.textContent, ...el.children.map(text)].join('\n');}
 const citation = {reference: 'policy@v1#chunk-0', source: 'demo:refund', document_id: 'policy', chunk_index: 0, policy_version: 'v1'};
@@ -110,6 +114,49 @@ test('no trace cannot manufacture successful action from answer text', () => {
   assert.ok(text(card).includes('未观测到 ActionService 结果'));
   assert.ok(text(card).includes('Trace 未找到'));
 });
+test('launcher credentials are prefilled from the fragment and the hash is cleared', () => {
+  const creds = {'customer-1': 'cust-1-token', 'customer-2': 'cust-2-token',
+    reviewer: 'reviewer-token', admin: 'admin-token'};
+  const payload = Buffer.from(JSON.stringify(creds), 'utf8').toString('base64url');
+  const b = browser([], {hash: '#demo-creds=' + payload});
+
+  assert.equal(b.ids['customer-token'].value, 'cust-1-token');
+  assert.equal(b.ids['reviewer-token'].value, 'reviewer-token');
+  assert.equal(b.ids['admin-token'].value, 'admin-token');
+  assert.ok(b.ids['credential-source'].textContent.includes('已从启动脚本注入'));
+  // The URL fragment must not linger in the address bar or history.
+  assert.equal(b.replaced.at(-1), '/demo');
+  // One dropdown entry per customer identity, carrying its token.
+  const options = b.ids.identity.children;
+  assert.equal(options.map(o => o.textContent).join(','), 'customer-1,customer-2');
+  assert.equal(options[1].value, 'cust-2-token');
+});
+
+test('choosing an identity sets both user_id and the matching token', () => {
+  const creds = {'customer-1': 'cust-1-token', 'customer-2': 'cust-2-token',
+    reviewer: 'reviewer-token', admin: 'admin-token'};
+  const payload = Buffer.from(JSON.stringify(creds), 'utf8').toString('base64url');
+  const b = browser([], {hash: '#demo-creds=' + payload});
+  const option = b.ids.identity.children.find(o => o.textContent === 'customer-2');
+  b.ids.identity.selectedOptions = [option];
+  b.ids.identity.value = option.value;
+  b.ids['identity'].events.change({target: b.ids.identity});
+
+  assert.equal(b.ids['user-id'].value, 'customer-2');
+  assert.equal(b.ids['customer-token'].value, 'cust-2-token');
+  assert.equal(b.ids['conv-id'].value, '');
+});
+
+test('without an injected fragment the page stays on manual paste', () => {
+  const b = browser();
+  assert.equal(b.ids['customer-token'].value, '');
+  // The fallback sentence lives in index.html; the script must not rewrite it,
+  // and it must not call replaceState when there was no fragment.
+  assert.equal(b.ids['credential-source'].textContent, '');
+  assert.equal(b.ids.identity.children.length, 0);
+  assert.equal(b.replaced.length, 0);
+});
+
 test('sse parser survives a frame split across chunks', () => {
   const b = browser();
   const first = b.CartCareDemo.parseSseFrames('event: step\ndata: {"step":1,"phase":"star');

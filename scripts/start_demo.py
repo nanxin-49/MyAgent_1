@@ -39,6 +39,18 @@ def say(message: str = "") -> None:
     print(message, flush=True)
 
 
+def credential_fragment(tokens: dict) -> str:
+    """base64url JSON of the demo tokens, for the page's ``#demo-creds=`` fragment."""
+    import base64
+    import json
+
+    payload = json.dumps({"customer-1": tokens["customer-1"],
+                          "customer-2": tokens["customer-2"],
+                          "reviewer": tokens["reviewer"],
+                          "admin": tokens["admin"]}, ensure_ascii=False)
+    return base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii").rstrip("=")
+
+
 def ensure_containers(skip: bool) -> None:
     if skip:
         say("[1/5] 跳过 Docker（--no-docker）")
@@ -130,12 +142,16 @@ def main() -> int:
         say(f"      就绪：{base}")
 
         say("[5/5] 打开浏览器")
+        # The fragment carries the credentials so the page can prefill them; it is
+        # never sent to the server and the page strips it from the address bar.
+        launch_url = f"{base}/demo#demo-creds={credential_fragment(tokens)}"
         if not args.no_browser:
-            webbrowser.open(f"{base}/demo")
+            webbrowser.open(launch_url)
 
         say()
         say("=" * 62)
         say(f"  页面        {base}/demo")
+        say("              启动时会用带凭据的链接打开，页面自动填入；也可手动粘贴下面的 token")
         say(f"  轨迹视图    {base}/trace/view")
         say(f"  API 文档    {base}/docs")
         say()

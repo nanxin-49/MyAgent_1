@@ -12,6 +12,8 @@ uv run python scripts/start_demo.py
 
 它会依次：启动 Redis/Chroma 容器 → 重新生成演示 fixture（退款窗口重新计时）→ 生成一次性 Demo 凭据 → 在 127.0.0.1 启动 API → 等 `/ready` 通过后打开浏览器 `/demo` → 终端打印四个 token（客户 ×2、审阅、管理）。`Ctrl+C` 停止服务。
 
+**凭据自动填入**：启动脚本用 `#demo-creds=<base64url>` 片段打开页面，页面读到后填入三个 token、生成「演示身份」下拉框（customer-1 / customer-2），并立刻用 `history.replaceState` 把片段从地址栏和历史里抹掉。片段不会发给服务端，也不出现在 `Referer` 里。切换身份等于同时设置 `user_id` 和对应的客户 token，避免出现"身份与 token 不匹配"的 403。手动粘贴仍然可用（在「手动填写 token」折叠区里）。
+
 - `--no-docker`：不动容器；`--no-browser`：不自动开浏览器；`--port 8000`：换端口。
 - **Redis 端口和密码都是自动发现的**：`docker compose up` 发布的是 `${REDIS_PORT:-6379}`，密码取自 `.env` 的 `REDIS_PASSWORD`，容器重建后两者都可能变（本机就从 16379/cartcare123 变成了 6379/`.env` 里的密码）。脚本会先向 compose 问实际映射端口，再对所有「端口 × 凭据」组合逐个 `PING`，只打印命中的标签和端口，不打印密码。
 - 手动准备时若连不上，先跑 `docker compose port redis 6379` 看真实端口，别照着本文的 16379 硬写。
