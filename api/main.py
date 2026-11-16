@@ -68,9 +68,7 @@ _checkpoint_store = None
 _intent_label_store = None  # H6-2: analytics-only labels, never used for decisions
 
 # Demo launcher hand-off (set by scripts/start_demo.py through CARTCARE_DEMO_LAUNCH).
-# Disabled unless the launcher supplies a one-time ticket; /demo-config is 404 then.
-_DEMO_HANDOFF_COOKIE = "cartcare_demo_handoff"
-_DEMO_HANDOFF_MAX_AGE_S = 180
+# Disabled unless the launcher supplies a one-time ticket.
 
 
 def _demo_launch() -> Optional[Dict[str, Any]]:
@@ -317,37 +315,25 @@ _DEMO = pathlib.Path(_ROOT) / "demo" / "static"
 app.mount("/demo-assets", StaticFiles(directory=_DEMO), name="demo-assets")
 
 
-# ── Demo 启动握手（launcher → 浏览器）──────────────────────────────────────────
-# 启动脚本无法可靠地把 #fragment 交给浏览器（同文档跳转、外部打开器等）。
-# 改为：脚本打开 /demo-handoff?ticket=…，服务端下发 HttpOnly 同站 cookie 后 303 到
-# /demo；页面凭 cookie 读 /demo-config 拿一次性凭据。ticket 只能由启动脚本提供，
-# 未用脚本启动时两个端点都返回 404。
-
-@app.get("/demo-handoff", include_in_schema=False)
-async def demo_handoff(request: Request):
-    launch = _demo_launch()
-    supplied = request.query_params.get("ticket", "")
-    if launch is None or not hmac.compare_digest(supplied, launch["ticket"]):
-        raise HTTPException(404, "not found")
-    response = RedirectResponse(url="/demo", status_code=303)
-    response.set_cookie(_DEMO_HANDOFF_COOKIE, launch["ticket"],
-                        max_age=_DEMO_HANDOFF_MAX_AGE_S, httponly=True,
-                        samesite="strict", path="/")
-    return response
-
-
-@app.get("/demo-config", include_in_schema=False)
-async def demo_config(request: Request):
-    launch = _demo_launch()
-    supplied = request.cookies.get(_DEMO_HANDOFF_COOKIE, "")
-    if launch is None or not supplied or not hmac.compare_digest(supplied, launch["ticket"]):
-        raise HTTPException(404, "not found")
-    return JSONResponse(launch["tokens"], headers={"Cache-Control": "no-store"})
-
-
 @app.get("/demo", include_in_schema=False)
-async def demo_ui():
-    return FileResponse(_DEMO / "index.html")
+async def demo_ui(t: Optional[str] = None):
+    """Demo page. When the launcher supplies the ticket, credentials are inlined.
+
+    The fragment and cookies both proved unreliable in at least one browser setup
+    (fragments dropped by the opener, cookies not persisted), while a query string
+    always arrives. So the ticket travels in ``?t=`` and the tokens are written into
+    the HTML body of that one response — no browser state required.
+    """
+    launch = _demo_launch()
+    if launch is None or not t or not hmac.compare_digest(t, launch["ticket"]):
+        return FileResponse(_DEMO / "index.html")
+    page = (_DEMO / "index.html").read_text(encoding="utf-8")
+    # ``</`` inside a JSON string would close the script element early.
+    payload = json.dumps(launch["tokens"], ensure_ascii=False).replace("</", "<\\/")
+    script = ("<script>window.__CARTCARE_DEMO_CREDENTIALS__ = "
+              f"{payload};</script>\n</head>")
+    return HTMLResponse(page.replace("</head>", script, 1),
+                        headers={"Cache-Control": "no-store"})
 
 
 # ── 请求/响应模型 ─────────────────────────────────────────────────────────────

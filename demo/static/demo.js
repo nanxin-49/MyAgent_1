@@ -221,21 +221,10 @@
     return creds;
   }
 
-  /** Preferred path: the launcher opened /demo-handoff, which set a short-lived cookie. */
-  async function loadLaunchCredentials() {
-    let response;
-    try {
-      response = await fetch("/demo-config", {headers: {Accept: "application/json"}});
-    } catch {
-      return null;
-    }
-    if (!response || !response.ok) return null;
-    let creds = null;
-    try {
-      creds = await response.json();
-    } catch {
-      return null;
-    }
+  /** Preferred path: the server inlined the credentials into this very page. */
+  function applyWindowCredentials() {
+    const creds = typeof window !== "undefined" ? window.__CARTCARE_DEMO_CREDENTIALS__ : null;
+    if (!creds) return null;
     return applyCredentials(creds, "已从启动脚本注入一次性凭据；切换身份即可，无需粘贴。");
   }
 
@@ -253,7 +242,7 @@
 
   api.decodeCredentials = decodeCredentials;
   api.applyInjectedCredentials = applyInjectedCredentials;
-  api.loadLaunchCredentials = loadLaunchCredentials;
+  api.applyWindowCredentials = applyWindowCredentials;
 
   api.renderTurn = renderTurn;
   api.parseSseFrames = parseSseFrames;
@@ -302,13 +291,11 @@
     $("status").textContent = `已切换身份 ${name}`;
   });
   function syncInjectedCredentials() {
-    const injected = applyInjectedCredentials();
+    const injected = applyWindowCredentials() || applyInjectedCredentials();
     fillIdentityOptions(injected);
     return injected;
   }
-  if (!syncInjectedCredentials()) {
-    loadLaunchCredentials().then(fillIdentityOptions);
-  }
+  syncInjectedCredentials();
   // Opening /demo#demo-creds=… while a /demo tab already exists is a same-document
   // navigation: no reload, so the init above never runs. Handle it explicitly.
   if (typeof addEventListener === "function") {

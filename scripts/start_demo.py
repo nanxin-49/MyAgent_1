@@ -190,11 +190,10 @@ def main() -> int:
         say("[5/5] 打开浏览器")
         # The fragment carries the credentials so the page can prefill them; it is
         # never sent to the server and the page strips it from the address bar.
-        # Hand-off through the server, not the URL fragment: opening
-        # /demo#demo-creds=… in a tab that already shows /demo is a same-document
-        # navigation (no reload), and some openers drop the fragment entirely.
-        # /demo-handoff sets a short-lived HttpOnly cookie and 303s to /demo.
-        launch_url = f"{base}/demo-handoff?ticket={ticket}"
+        # Ticket in the query string: fragments get dropped by some openers, cookies
+        # are not always persisted, but a query string always arrives. The server
+        # inlines the credentials into the HTML when the ticket matches.
+        launch_url = f"{base}/demo?t={ticket}"
         if not args.no_browser:
             webbrowser.open(launch_url)
 

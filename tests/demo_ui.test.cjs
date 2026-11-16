@@ -23,6 +23,7 @@ function browser(responses = [], browserOptions = {}) {
   const all = Object.values(ids), requests = [];
   const handlers = {};
   const context = {TextDecoder, atob, replaced, handlers,
+    window: browserOptions.windowCreds ? {__CARTCARE_DEMO_CREDENTIALS__: browserOptions.windowCreds} : {},
     addEventListener: (name, handler) => {handlers[name] = handler;},
     location: {hash: browserOptions.hash || '', pathname: '/demo', search: ''},
     history: {replaceState: (state, title, url) => replaced.push(url)},
@@ -30,12 +31,6 @@ function browser(responses = [], browserOptions = {}) {
     const el = new Element(tag); all.push(el); return el;
   }, querySelectorAll: () => all}, fetch: async (url, init) => {
     requests.push({url, headers: init?.headers, body: init?.body ? JSON.parse(init.body) : undefined});
-    if (url.includes('/demo-config')) {
-      // The page always probes this on load; it must not consume a queued response.
-      return browserOptions.demoConfig
-        ? {ok: true, status: 200, json: async () => browserOptions.demoConfig, text: async () => '{}'}
-        : {ok: false, status: 404, json: async () => ({}), text: async () => '{}'};
-    }
     const result = url.includes('scenarios.json') ? [] : responses.shift();
     if (result instanceof Error) throw result;
     if (result && result.stream) return {ok: true, status: 200, body: streamBody(result.stream)};
@@ -141,23 +136,23 @@ test('launcher credentials are prefilled from the fragment and the hash is clear
   assert.equal(options[1].value, 'cust-2-token');
 });
 
-test('the launcher handshake fills credentials from /demo-config', async () => {
+test('credentials inlined by the server are applied on load', () => {
+  // This is the path that works everywhere: the server writes
+  // window.__CARTCARE_DEMO_CREDENTIALS__ into the /demo response itself.
   const creds = {'customer-1': 'cust-1-token', 'customer-2': 'cust-2-token',
     reviewer: 'reviewer-token', admin: 'admin-token'};
-  const b = browser([], {demoConfig: creds});
-  assert.equal(b.ids['customer-token'].value, '');
-  await new Promise(resolve => setImmediate(resolve));
+  const b = browser([], {windowCreds: creds});
 
   assert.equal(b.ids['customer-token'].value, 'cust-1-token');
   assert.equal(b.ids['reviewer-token'].value, 'reviewer-token');
   assert.equal(b.ids['admin-token'].value, 'admin-token');
   assert.ok(b.ids['credential-source'].textContent.includes('已从启动脚本注入'));
   assert.equal(b.ids.identity.children.map(o => o.textContent).join(','), 'customer-1,customer-2');
+  assert.equal(b.requests.filter(r => r.url === '/demo-config').length, 0);
 });
 
-test('a rejected /demo-config leaves the page on manual paste', async () => {
-  const b = browser();          // no demoConfig -> 404
-  await new Promise(resolve => setImmediate(resolve));
+test('without inlined credentials the page stays on manual paste', () => {
+  const b = browser();
   assert.equal(b.ids['customer-token'].value, '');
   assert.equal(b.ids['credential-source'].textContent, '');
   assert.equal(b.ids.identity.children.length, 0);
