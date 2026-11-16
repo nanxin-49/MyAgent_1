@@ -26,7 +26,7 @@ function streamBody(chunks) {
     ? {value: parts[index++], done: false} : {value: undefined, done: true}})};
 }
 function browser(responses = [], browserOptions = {}) {
-  const ids = Object.fromEntries(['chat-form','scenarios','message','user-id','conv-id','status','turns','new-conversation','customer-token','reviewer-token','admin-token','stream-mode','stream-progress','identity','credential-source','manual-credentials'].map(id => [id, new Element(id)]));
+  const ids = Object.fromEntries(['chat-form','scenarios','message','user-id','conv-id','status','turns','new-conversation','customer-token','reviewer-token','admin-token','stream-mode','stream-progress','identity','credential-source','manual-credentials','empty-state'].map(id => [id, new Element(id)]));
   const replaced = [];
   const all = Object.values(ids), requests = [];
   const handlers = {};
@@ -62,6 +62,7 @@ test('trace, citation title/source/version, nullable routing and safe text rende
   const rendered = text(card);
   for (const value of ['req-1', 'single / support', '12 ms', 'Refund policy', 'demo:refund', 'v1', 'validated_input', 'read_status', chat.response]) assert.ok(rendered.includes(value));
   assert.equal(b.all.filter(el => el.tagName === 'img').length, 0);
+  assert.equal(b.ids['empty-state'].hidden, true, 'the placeholder retires after the first turn');
 });
 for (const status of ['low_confidence','no_answer','degraded', null]) {
   test(`${status}: no fabricated normal citation even if payload contains one`, () => {

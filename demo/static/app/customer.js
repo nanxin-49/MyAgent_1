@@ -182,6 +182,8 @@
     reply.append(grid, renderEvidence(reply, data, traceError));
     card.append(reply);
 
+    const empty = $("empty-state");
+    if (empty) empty.hidden = true;          // first turn retires the placeholder
     $("turns").append(card);
     card.scrollIntoView && card.scrollIntoView({block: "nearest", behavior: "smooth"});
     return card;
