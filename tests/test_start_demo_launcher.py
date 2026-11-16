@@ -1,8 +1,24 @@
 """Launcher helpers that do not need Docker, network or a model."""
 import base64
 import json
+import socket
 
-from scripts.start_demo import credential_fragment
+from scripts.start_demo import credential_fragment, next_free_port, port_in_use
+
+
+def test_port_in_use_sees_a_listening_socket():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        assert port_in_use(port) is True
+    assert port_in_use(port) is False
+
+
+def test_next_free_port_skips_reserved_and_occupied_ports(monkeypatch):
+    monkeypatch.setattr("scripts.start_demo.port_in_use", lambda port, host="127.0.0.1": port == 8000)
+    # 8000 is occupied, 8001 is Chroma's host port: neither may be suggested.
+    assert next_free_port(8000) == 8002
 
 
 def test_credential_fragment_round_trips_and_is_url_safe():

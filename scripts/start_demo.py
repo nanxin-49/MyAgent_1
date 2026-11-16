@@ -85,18 +85,46 @@ def write_fixture(fixture: Path, scenarios: Path) -> None:
     say(f"      {fixture.relative_to(ROOT)}")
 
 
+def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    """True when something already accepts connections on the port."""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(1.0)
+        return sock.connect_ex((host, port)) == 0
+
+
+def next_free_port(start: int, *, reserved: tuple[int, ...] = (8001,)) -> int:
+    """First port above ``start`` that is free and not one of the dependency ports."""
+    for candidate in range(start, start + 40):
+        if candidate in reserved:
+            continue
+        if not port_in_use(candidate):
+            return candidate
+    return start + 1
+
+
 def wait_ready(base: str, proc: subprocess.Popen, timeout_s: float = 120) -> bool:
+    """True only when the *child* answers /ready, not a leftover server."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             return False
         try:
             if httpx.get(f"{base}/ready", timeout=3).status_code == 200:
-                return True
+                return proc.poll() is None      # the responder may have died on bind
         except httpx.HTTPError:
             pass
         time.sleep(1.0)
     return False
+
+
+def log_tail(path: Path, lines: int = 6) -> list[str]:
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    return [line for line in content if line.strip()][-lines:]
 
 
 def main() -> int:
@@ -115,6 +143,11 @@ def main() -> int:
 
     base = f"http://127.0.0.1:{args.port}"
     say("CartCare 本地演示")
+    if port_in_use(args.port):
+        say(f"端口 {args.port} 已被占用——多半是上一次的启动还在跑。")
+        say("先停掉它（Ctrl+C 或关掉那个终端），或者换一个端口：")
+        say(f"    uv run python scripts/start_demo.py --port {next_free_port(args.port + 1)}")
+        return 2
     ensure_containers(args.no_docker)
     write_fixture(args.fixture, args.scenarios)
 
@@ -126,7 +159,7 @@ def main() -> int:
     env = server_env(args.fixture, identities,
                      extra={"CARTCARE_ACTION_PREFIX": "demo-local-actions",
                             "CARTCARE_CHECKPOINT_PREFIX": "demo-local-checkpoints"})
-    log = ROOT / "logs" / "start_demo.log"
+    log = ROOT / "logs" / f"start_demo-{time.strftime('%Y%m%d-%H%M%S')}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log_handle = log.open("w", encoding="utf-8", buffering=1)
     proc = subprocess.Popen(
@@ -136,7 +169,9 @@ def main() -> int:
 
     try:
         if not wait_ready(base, proc):
-            say(f"      启动失败，日志：{log}")
+            say(f"      启动失败（退出码 {proc.poll()}），日志：{log}")
+            for line in log_tail(log):
+                say("      | " + line[-160:])
             say("      常见原因：Redis/Chroma 未起、端口被占、.env 缺少 ANTHROPIC_API_KEY")
             return 1
         say(f"      就绪：{base}")
@@ -170,7 +205,9 @@ def main() -> int:
 
         while proc.poll() is None:
             time.sleep(0.5)
-        say(f"服务已退出，日志：{log}")
+        say(f"服务已退出（退出码 {proc.returncode}），日志：{log}")
+        for line in log_tail(log):
+            say("  | " + line[-160:])
         return proc.returncode or 0
     except KeyboardInterrupt:
         say("\n停止服务…")
