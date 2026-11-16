@@ -456,3 +456,13 @@
 - **排查**：服务端返回的 `demo.js` 确实含新逻辑；用真实凭据片段在 Node 里跑服务端返回的那份 JS，输入框、下拉框、hash 清除全部正常——**说明代码没问题，是页面根本没重新加载**。浏览器里已有 `/demo` 标签页（上次 `replaceState` 已把 hash 抹成 `/demo`），再打开 `/demo#demo-creds=…` 属于同文档跳转，不触发脚本初始化。
 - **修复**：启动链接加 `?launch=<时间戳>` 强制新文档；页面同时监听 `hashchange`，同文档跳转也会重新注入。
 - **测试**：新增 Node 用例「同文档 hash 变化也能注入」，Node **20 passed**；全量 `pytest` **909 passed / 12 skipped**；`git diff --check` 通过。
+
+## 2026-11-15 — 凭据改为服务端握手（URL 片段不可靠）
+
+- **现象**：第三次启动后，页面灰字仍显示「未收到启动脚本注入的凭据」——片段根本没到页面。
+- **判断**：同一份 JS 用真实片段在 Node 里能正确注入；`?launch=` 与 `hashchange` 都上了仍然无效 → 说明是浏览器/打开器层面丢掉了 `#…`，继续在片段上打补丁没有意义。
+- **方案**：改为服务端握手。启动脚本生成一次性 ticket，通过 `CARTCARE_DEMO_LAUNCH` 交给服务端；浏览器打开 `/demo-handoff?ticket=…`，服务端核对后下发 `HttpOnly + SameSite=strict` 的 180 秒 cookie 并 303 到 `/demo`；页面用同源 cookie 读取 `/demo-config` 拿凭据。没有启动脚本时两个端点都是 404。
+- **安全边界**：ticket 只存在于启动脚本与服务端之间，不出现在 URL 响应、Referer 或页面 HTML；`/demo-config` 返回 `no-store`；片段方式保留为备用。
+- **验证**：真实 HTTP 端到端——handoff 303→`/demo` 并保存 cookie、`/demo-config` 返回同一组 token、无 cookie 与错 ticket 均 404、页面 200 且含身份下拉框。
+- **测试**：新增 `tests/test_demo_handoff.py` 6 条；`tests/demo_ui.test.cjs` 增至 22 条（新增握手注入与 404 回退两条，并把按下标断言的请求改成按 URL 查找）。
+- **全量**：`pytest` **915 passed / 12 skipped**；Node **22 passed**；`git diff --check` 通过。

@@ -17,6 +17,7 @@ are ephemeral and only valid for this process.
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,13 @@ from demo.print_credentials import credentials as make_credentials
 
 def say(message: str = "") -> None:
     print(message, flush=True)
+
+
+def launch_ticket() -> str:
+    """One-time ticket shared with the server via CARTCARE_DEMO_LAUNCH."""
+    import secrets
+
+    return secrets.token_urlsafe(32)
 
 
 def credential_fragment(tokens: dict) -> str:
@@ -156,9 +164,12 @@ def main() -> int:
     say("      不写入磁盘，进程退出即失效")
 
     say("[4/5] 启动 API")
+    ticket = launch_ticket()
     env = server_env(args.fixture, identities,
                      extra={"CARTCARE_ACTION_PREFIX": "demo-local-actions",
-                            "CARTCARE_CHECKPOINT_PREFIX": "demo-local-checkpoints"})
+                            "CARTCARE_CHECKPOINT_PREFIX": "demo-local-checkpoints",
+                            "CARTCARE_DEMO_LAUNCH": json.dumps({"ticket": ticket,
+                                                                "tokens": tokens})})
     log = ROOT / "logs" / f"start_demo-{time.strftime('%Y%m%d-%H%M%S')}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log_handle = log.open("w", encoding="utf-8", buffering=1)
@@ -179,11 +190,11 @@ def main() -> int:
         say("[5/5] 打开浏览器")
         # The fragment carries the credentials so the page can prefill them; it is
         # never sent to the server and the page strips it from the address bar.
-        # The query string is deliberately unique per launch: without it, a browser
-        # that already has /demo open treats the fragment as a same-document
-        # navigation, never reloads the page, and the injected credentials are ignored.
-        launch_url = (f"{base}/demo?launch={int(time.time())}"
-                      f"#demo-creds={credential_fragment(tokens)}")
+        # Hand-off through the server, not the URL fragment: opening
+        # /demo#demo-creds=… in a tab that already shows /demo is a same-document
+        # navigation (no reload), and some openers drop the fragment entirely.
+        # /demo-handoff sets a short-lived HttpOnly cookie and 303s to /demo.
+        launch_url = f"{base}/demo-handoff?ticket={ticket}"
         if not args.no_browser:
             webbrowser.open(launch_url)
 

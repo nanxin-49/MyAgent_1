@@ -190,6 +190,18 @@
     return JSON.parse(new TextDecoder().decode(bytes));
   }
 
+  function applyCredentials(creds, sourceText) {
+    if (!creds) return null;
+    $("customer-token").value = creds["customer-1"] || "";
+    $("reviewer-token").value = creds.reviewer || "";
+    $("admin-token").value = creds.admin || "";
+    const note = $("credential-source");
+    if (note && sourceText) note.textContent = sourceText;
+    const details = $("manual-credentials");
+    if (details) details.open = false;
+    return creds;
+  }
+
   function applyInjectedCredentials() {
     if (typeof location === "undefined" || !location.hash) return null;
     const match = /(?:^#|&)demo-creds=([^&]+)/.exec(location.hash);
@@ -202,17 +214,29 @@
       if (note) note.textContent = "启动脚本注入的凭据无法解析，请手动粘贴。";
       return null;
     }
-    $("customer-token").value = creds["customer-1"] || "";
-    $("reviewer-token").value = creds.reviewer || "";
-    $("admin-token").value = creds.admin || "";
-    const note = $("credential-source");
-    if (note) note.textContent = "已从启动脚本注入一次性凭据；切换身份即可，无需粘贴。";
-    const details = $("manual-credentials");
-    if (details) details.open = false;
+    applyCredentials(creds, "已从启动脚本注入一次性凭据；切换身份即可，无需粘贴。");
     if (typeof history !== "undefined" && history.replaceState) {
       history.replaceState(null, "", location.pathname + location.search);
     }
     return creds;
+  }
+
+  /** Preferred path: the launcher opened /demo-handoff, which set a short-lived cookie. */
+  async function loadLaunchCredentials() {
+    let response;
+    try {
+      response = await fetch("/demo-config", {headers: {Accept: "application/json"}});
+    } catch {
+      return null;
+    }
+    if (!response || !response.ok) return null;
+    let creds = null;
+    try {
+      creds = await response.json();
+    } catch {
+      return null;
+    }
+    return applyCredentials(creds, "已从启动脚本注入一次性凭据；切换身份即可，无需粘贴。");
   }
 
   function fillIdentityOptions(creds) {
@@ -229,6 +253,7 @@
 
   api.decodeCredentials = decodeCredentials;
   api.applyInjectedCredentials = applyInjectedCredentials;
+  api.loadLaunchCredentials = loadLaunchCredentials;
 
   api.renderTurn = renderTurn;
   api.parseSseFrames = parseSseFrames;
@@ -277,9 +302,13 @@
     $("status").textContent = `已切换身份 ${name}`;
   });
   function syncInjectedCredentials() {
-    return fillIdentityOptions(applyInjectedCredentials());
+    const injected = applyInjectedCredentials();
+    fillIdentityOptions(injected);
+    return injected;
   }
-  syncInjectedCredentials();
+  if (!syncInjectedCredentials()) {
+    loadLaunchCredentials().then(fillIdentityOptions);
+  }
   // Opening /demo#demo-creds=… while a /demo tab already exists is a same-document
   // navigation: no reload, so the init above never runs. Handle it explicitly.
   if (typeof addEventListener === "function") {

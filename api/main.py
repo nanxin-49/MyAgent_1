@@ -5,6 +5,7 @@ CartCare 智能客服系统 — FastAPI 入口
 所有核心组件在 lifespan 中初始化，通过环境变量配置。
 """
 import asyncio
+import hmac
 import html
 import json
 import logging
@@ -23,7 +24,7 @@ if _ROOT not in sys.path:
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Depends
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File, Depends
 from core.auth import Principal, get_principal, require_admin, require_reviewer, customer_identity
 from core.checkpoint import ActionCheckpoint, CheckpointService, reconcile_checkpoint
 from core.checkpoint_resume import CheckpointResumer
@@ -31,7 +32,8 @@ from core.env import compat_env
 from core.intent_labels import IntentLabelStore, label_turn, record_intent_label
 from core.stream_events import EVENT_VERSION, STOP, EventSink, emit as emit_event
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               RedirectResponse, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -64,6 +66,31 @@ _checkpoint_service = None
 _action_store = None
 _checkpoint_store = None
 _intent_label_store = None  # H6-2: analytics-only labels, never used for decisions
+
+# Demo launcher hand-off (set by scripts/start_demo.py through CARTCARE_DEMO_LAUNCH).
+# Disabled unless the launcher supplies a one-time ticket; /demo-config is 404 then.
+_DEMO_HANDOFF_COOKIE = "cartcare_demo_handoff"
+_DEMO_HANDOFF_MAX_AGE_S = 180
+
+
+def _demo_launch() -> Optional[Dict[str, Any]]:
+    """Parsed launcher payload, or None when the server was not started by it."""
+    raw = os.getenv("CARTCARE_DEMO_LAUNCH", "")
+    if not raw:
+        return None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return None
+    ticket = payload.get("ticket")
+    tokens = payload.get("tokens")
+    if not isinstance(ticket, str) or len(ticket) < 32 or not isinstance(tokens, dict):
+        return None
+    required = {"customer-1", "customer-2", "reviewer", "admin"}
+    if not required <= set(tokens) or not all(isinstance(v, str) and v for v in tokens.values()):
+        return None
+    return {"ticket": ticket, "tokens": tokens}
+
 
 def _anthropic_cfg() -> Dict[str, Any]:
     key = os.getenv("ANTHROPIC_API_KEY", "")
@@ -288,6 +315,34 @@ app.add_middleware(
 
 _DEMO = pathlib.Path(_ROOT) / "demo" / "static"
 app.mount("/demo-assets", StaticFiles(directory=_DEMO), name="demo-assets")
+
+
+# ── Demo 启动握手（launcher → 浏览器）──────────────────────────────────────────
+# 启动脚本无法可靠地把 #fragment 交给浏览器（同文档跳转、外部打开器等）。
+# 改为：脚本打开 /demo-handoff?ticket=…，服务端下发 HttpOnly 同站 cookie 后 303 到
+# /demo；页面凭 cookie 读 /demo-config 拿一次性凭据。ticket 只能由启动脚本提供，
+# 未用脚本启动时两个端点都返回 404。
+
+@app.get("/demo-handoff", include_in_schema=False)
+async def demo_handoff(request: Request):
+    launch = _demo_launch()
+    supplied = request.query_params.get("ticket", "")
+    if launch is None or not hmac.compare_digest(supplied, launch["ticket"]):
+        raise HTTPException(404, "not found")
+    response = RedirectResponse(url="/demo", status_code=303)
+    response.set_cookie(_DEMO_HANDOFF_COOKIE, launch["ticket"],
+                        max_age=_DEMO_HANDOFF_MAX_AGE_S, httponly=True,
+                        samesite="strict", path="/")
+    return response
+
+
+@app.get("/demo-config", include_in_schema=False)
+async def demo_config(request: Request):
+    launch = _demo_launch()
+    supplied = request.cookies.get(_DEMO_HANDOFF_COOKIE, "")
+    if launch is None or not supplied or not hmac.compare_digest(supplied, launch["ticket"]):
+        raise HTTPException(404, "not found")
+    return JSONResponse(launch["tokens"], headers={"Cache-Control": "no-store"})
 
 
 @app.get("/demo", include_in_schema=False)

@@ -17,19 +17,25 @@ function streamBody(chunks) {
   return {getReader: () => ({read: async () => index < parts.length
     ? {value: parts[index++], done: false} : {value: undefined, done: true}})};
 }
-function browser(responses = [], options = {}) {
+function browser(responses = [], browserOptions = {}) {
   const ids = Object.fromEntries(['chat-form','scenarios','message','user-id','conv-id','status','turns','new-conversation','customer-token','reviewer-token','admin-token','stream-mode','stream-progress','identity','credential-source','manual-credentials'].map(id => [id, new Element(id)]));
   const replaced = [];
   const all = Object.values(ids), requests = [];
   const handlers = {};
   const context = {TextDecoder, atob, replaced, handlers,
     addEventListener: (name, handler) => {handlers[name] = handler;},
-    location: {hash: options.hash || '', pathname: '/demo', search: ''},
+    location: {hash: browserOptions.hash || '', pathname: '/demo', search: ''},
     history: {replaceState: (state, title, url) => replaced.push(url)},
     document: {getElementById: id => ids[id], createElement: tag => {
     const el = new Element(tag); all.push(el); return el;
-  }, querySelectorAll: () => all}, fetch: async (url, options) => {
-    requests.push({url, headers: options?.headers, body: options?.body ? JSON.parse(options.body) : undefined});
+  }, querySelectorAll: () => all}, fetch: async (url, init) => {
+    requests.push({url, headers: init?.headers, body: init?.body ? JSON.parse(init.body) : undefined});
+    if (url.includes('/demo-config')) {
+      // The page always probes this on load; it must not consume a queued response.
+      return browserOptions.demoConfig
+        ? {ok: true, status: 200, json: async () => browserOptions.demoConfig, text: async () => '{}'}
+        : {ok: false, status: 404, json: async () => ({}), text: async () => '{}'};
+    }
     const result = url.includes('scenarios.json') ? [] : responses.shift();
     if (result instanceof Error) throw result;
     if (result && result.stream) return {ok: true, status: 200, body: streamBody(result.stream)};
@@ -92,10 +98,11 @@ test('chat smoke fetches matching trace and retains answer if trace unavailable'
   b.ids['customer-token'].value = 'customer-credential';
   b.ids['admin-token'].value = 'admin-credential';
   await b.ids['chat-form'].events.submit({preventDefault() {}});
-  assert.equal(b.requests[1].url, '/chat');
-  assert.equal(b.requests[2].url, '/trace/tool/req-1');
-  assert.equal(b.requests[1].headers.Authorization, 'Bearer customer-credential');
-  assert.equal(b.requests[2].headers.Authorization, 'Bearer admin-credential');
+  // Find by URL: the page also probes /demo-config on load.
+  const chatRequest = b.requests.find(r => r.url === '/chat');
+  const traceRequest = b.requests.find(r => r.url === '/trace/tool/req-1');
+  assert.equal(chatRequest.headers.Authorization, 'Bearer customer-credential');
+  assert.equal(traceRequest.headers.Authorization, 'Bearer admin-credential');
   assert.equal(b.ids['conv-id'].value, 'conv-1');
   assert.ok(text(b.ids.turns).includes(chat.response));
   assert.ok(text(b.ids.turns).includes('trace unavailable'));
@@ -132,6 +139,28 @@ test('launcher credentials are prefilled from the fragment and the hash is clear
   const options = b.ids.identity.children;
   assert.equal(options.map(o => o.textContent).join(','), 'customer-1,customer-2');
   assert.equal(options[1].value, 'cust-2-token');
+});
+
+test('the launcher handshake fills credentials from /demo-config', async () => {
+  const creds = {'customer-1': 'cust-1-token', 'customer-2': 'cust-2-token',
+    reviewer: 'reviewer-token', admin: 'admin-token'};
+  const b = browser([], {demoConfig: creds});
+  assert.equal(b.ids['customer-token'].value, '');
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(b.ids['customer-token'].value, 'cust-1-token');
+  assert.equal(b.ids['reviewer-token'].value, 'reviewer-token');
+  assert.equal(b.ids['admin-token'].value, 'admin-token');
+  assert.ok(b.ids['credential-source'].textContent.includes('已从启动脚本注入'));
+  assert.equal(b.ids.identity.children.map(o => o.textContent).join(','), 'customer-1,customer-2');
+});
+
+test('a rejected /demo-config leaves the page on manual paste', async () => {
+  const b = browser();          // no demoConfig -> 404
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(b.ids['customer-token'].value, '');
+  assert.equal(b.ids['credential-source'].textContent, '');
+  assert.equal(b.ids.identity.children.length, 0);
 });
 
 test('a same-document hash change also injects credentials', () => {
@@ -207,9 +236,10 @@ test('streaming turn renders progress lines, then the final answer and trace', a
 
   await b.ids['chat-form'].events.submit({preventDefault() {}});
 
-  assert.equal(b.requests[1].url, '/chat/stream');
-  assert.equal(b.requests[1].headers.Authorization, 'Bearer customer-credential');
-  assert.equal(b.requests[2].url, '/trace/tool/req-1');
+  const streamRequest = b.requests.find(r => r.url === '/chat/stream');
+  assert.ok(streamRequest, 'the turn must go through the streaming endpoint');
+  assert.equal(streamRequest.headers.Authorization, 'Bearer customer-credential');
+  assert.ok(b.requests.some(r => r.url === '/trace/tool/req-1'));
 
   const progress = text(b.ids['stream-progress']);
   for (const value of ['req-1', 'step 1 · started', '820 ms', '工具 request_refund · dangerous · ok',
