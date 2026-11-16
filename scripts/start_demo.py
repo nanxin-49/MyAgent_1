@@ -1,0 +1,169 @@
+"""One-command local demo: containers, fixture, credentials, API, browser.
+
+    uv run python scripts/start_demo.py
+
+What it does, in order:
+
+1. starts the ``redis`` / ``chromadb`` compose services (skip with ``--no-docker``);
+2. regenerates the H5-3 demo fixture so the 7x24h refund windows are fresh;
+3. mints ephemeral loopback Demo Auth credentials (printed once, never stored);
+4. launches uvicorn with a server-owned identity on 127.0.0.1;
+5. waits for ``/ready`` and opens ``/demo``;
+6. shuts the server down on Ctrl+C.
+
+The browser page asks for the three tokens; paste them from this terminal. Tokens
+are ephemeral and only valid for this process.
+"""
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+import time
+import webbrowser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import httpx
+
+from demo.local_env import server_env
+from demo.prepare_h5_3 import DEFAULT_FIXTURE, DEFAULT_SCENARIOS, prepare as prepare_fixture
+from demo.print_credentials import credentials as make_credentials
+
+
+def say(message: str = "") -> None:
+    print(message, flush=True)
+
+
+def ensure_containers(skip: bool) -> None:
+    if skip:
+        say("[1/5] 跳过 Docker（--no-docker）")
+        return
+    say("[1/5] 启动 Redis / Chroma 容器")
+    if shutil.which("docker") is None:
+        say("      未找到 docker，跳过；若 /ready 失败请手动启动依赖")
+        return
+    result = subprocess.run(["docker", "compose", "up", "-d", "redis", "chromadb"],
+                            cwd=str(ROOT), capture_output=True, text=True,
+                            encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        say("      docker compose 失败，继续尝试启动服务：")
+        say("      " + (result.stderr or result.stdout).strip().splitlines()[-1][:200])
+        return
+    say("      已就绪")
+
+
+def write_fixture(fixture: Path, scenarios: Path) -> None:
+    say("[2/5] 生成演示 fixture（退款窗口重新计时）")
+    from datetime import datetime, timezone
+    data, scenario_list = prepare_fixture(datetime.now(timezone.utc))
+    import json
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    scenarios.parent.mkdir(parents=True, exist_ok=True)
+    fixture.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    scenarios.write_text(json.dumps(scenario_list, ensure_ascii=False, indent=2) + "\n",
+                         encoding="utf-8")
+    say(f"      {fixture.relative_to(ROOT)}")
+
+
+def wait_ready(base: str, proc: subprocess.Popen, timeout_s: float = 120) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return False
+        try:
+            if httpx.get(f"{base}/ready", timeout=3).status_code == 200:
+                return True
+        except httpx.HTTPError:
+            pass
+        time.sleep(1.0)
+    return False
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--no-docker", action="store_true", help="do not touch containers")
+    parser.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    parser.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
+    parser.add_argument("--scenarios", type=Path, default=DEFAULT_SCENARIOS)
+    args = parser.parse_args()
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+    base = f"http://127.0.0.1:{args.port}"
+    say("CartCare 本地演示")
+    ensure_containers(args.no_docker)
+    write_fixture(args.fixture, args.scenarios)
+
+    say("[3/5] 生成一次性 Demo 凭据")
+    tokens, identities = make_credentials()
+    say("      不写入磁盘，进程退出即失效")
+
+    say("[4/5] 启动 API")
+    env = server_env(args.fixture, identities,
+                     extra={"CARTCARE_ACTION_PREFIX": "demo-local-actions",
+                            "CARTCARE_CHECKPOINT_PREFIX": "demo-local-checkpoints"})
+    log = ROOT / "logs" / "start_demo.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log_handle = log.open("w", encoding="utf-8", buffering=1)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "api.main:app",
+         "--host", "127.0.0.1", "--port", str(args.port), "--log-level", "info"],
+        cwd=str(ROOT), env=env, stdout=log_handle, stderr=subprocess.STDOUT)
+
+    try:
+        if not wait_ready(base, proc):
+            say(f"      启动失败，日志：{log}")
+            say("      常见原因：Redis/Chroma 未起、端口被占、.env 缺少 ANTHROPIC_API_KEY")
+            return 1
+        say(f"      就绪：{base}")
+
+        say("[5/5] 打开浏览器")
+        if not args.no_browser:
+            webbrowser.open(f"{base}/demo")
+
+        say()
+        say("=" * 62)
+        say(f"  页面        {base}/demo")
+        say(f"  轨迹视图    {base}/trace/view")
+        say(f"  API 文档    {base}/docs")
+        say()
+        say("  客户 token（配 user_id customer-1 / customer-2）")
+        say(f"    {tokens['customer-1']}")
+        say(f"    {tokens['customer-2']}")
+        say("  审阅 token（Approve / Reject）")
+        say(f"    {tokens['reviewer']}")
+        say("  管理 token（Trace / trace view）")
+        say(f"    {tokens['admin']}")
+        say()
+        say("  勾选「流式进度（/chat/stream）」可以看到逐条进度事件。")
+        say("  按 Ctrl+C 停止服务。")
+        say("=" * 62)
+        say()
+
+        while proc.poll() is None:
+            time.sleep(0.5)
+        say(f"服务已退出，日志：{log}")
+        return proc.returncode or 0
+    except KeyboardInterrupt:
+        say("\n停止服务…")
+        return 0
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        log_handle.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -413,3 +413,12 @@
 - **保留未改**：建流后的依赖失败（`memory_unavailable`）仍是 200 + `error` 帧——SSE 头发出后无法改状态码；身份与服务就绪已改为建流前预检（403/503），并写进协议文档「监控不能只看 2xx」。
 - **变异测试**：10 个关键保证各注入一处破坏，全部变红。其中「`final` 用 python 模式序列化」第一次是**假绿**（原用例的载荷里没有时间戳），补了带 action 的用例后才抓住。
 - **验证**：全量 `pytest` **896 passed / 12 skipped**；Node **16 passed**；`git diff --check` 通过；确定性证据 `stream-demo.{md,sse}` 已重新生成（时间戳现在是 ISO）。
+
+## 2026-11-15 — 一键启动脚本 + H6-4 真实链路重跑
+
+- **一键启动**：新增 `scripts/start_demo.py`（跨平台）与 `scripts/start_demo.cmd`（Windows 双击壳）。依次完成：起 Redis/Chroma 容器 → 重新生成 H5-3 fixture（退款窗口重新计时）→ 生成一次性 Demo 凭据 → 127.0.0.1 启动 API → 等 `/ready` → 打开 `/demo` → 打印四个 token → Ctrl+C 收尾。参数 `--no-docker` / `--no-browser` / `--port` / `--fixture`。
+- **共用模块**：新增 `demo/local_env.py`，把「Redis 候选地址探测」和「子进程环境（剔除 agent shell 泄漏的 `ANTHROPIC_*`）」抽出来，`evaluation/h6_4/live_stream.py` 改为复用，删除重复实现。
+- **真实链路重跑**：`live-stream.{md,json}` 重新采集，现在包含 `stop` 帧（`awaiting_approval` / `completed`）与 ISO-8601 时间戳；5 请求 / USD 0.0014073；一致性复核 `warnings=[] / blocking=0`。
+- **预算台账（如实）**：授权 6 请求 / USD 0.01；本任务累计 **17 请求 / 约 USD 0.0068**，请求数超授权、金额未超。多出的两次是核验时把「写诗」当成会被范围兜底拦下的请求（`写诗` 不在 H6-2 的五类越权类目里），实际调用了模型。
+- **验证**：新增 `tests/test_demo_local_env.py` 6 条（凭据改写、候选顺序、剔除代理变量、loopback 边界）；全量 `pytest` **902 passed / 12 skipped**；Node **16 passed**；`git diff --check` 通过。
+- **文档**：`docs/demo-script.md` 新增第 0 节「一键启动（推荐）」，原手动步骤降为 0.5 节。

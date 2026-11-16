@@ -45,64 +45,17 @@ def credentials() -> tuple[str, dict]:
                            "roles": ["customer", "admin"]}}
 
 
-def _rewrite(url: str) -> str:
-    from urllib.parse import urlsplit, urlunsplit
+def server_env(fixture_path: Path, creds: dict) -> dict:
+    """Shared loopback demo environment (see demo/local_env.py)."""
+    from demo.local_env import server_env as build
 
-    parts = urlsplit(url)
-    host = os.getenv("H64_REDIS_HOST", "127.0.0.1")
-    port = int(os.getenv("H64_REDIS_PORT", "16379"))
-    authority = parts.netloc.rsplit("@", 1)
-    credentials = f"{authority[0]}@" if len(authority) == 2 else ""
-    return urlunsplit((parts.scheme or "redis", f"{credentials}{host}:{port}",
-                       parts.path or "/0", parts.query, parts.fragment))
+    return build(fixture_path, creds, extra={"CARTCARE_INTENT_LABELS": "0"})
 
 
 def local_redis_url() -> str:
-    """Pick a Redis URL that actually authenticates against the local container.
+    from demo.local_env import local_redis_url as resolve
 
-    Candidate order: explicit override, the credential in .env, the compose
-    default. Only the winning index is reported; no value is ever printed.
-    """
-    import redis
-    from dotenv import dotenv_values
-
-    candidates = []
-    if os.getenv("H64_REDIS_URL"):
-        candidates.append(os.getenv("H64_REDIS_URL"))
-    configured = dotenv_values(ROOT / ".env").get("REDIS_URL")
-    if configured:
-        candidates.append(_rewrite(configured))
-    password = os.getenv("REDIS_PASSWORD") or "cartcare123"
-    candidates.append(f"redis://:{password}@127.0.0.1:{os.getenv('H64_REDIS_PORT', '16379')}/0")
-    for index, url in enumerate(candidates):
-        try:
-            redis.from_url(url, socket_connect_timeout=3).ping()
-        except Exception:
-            continue
-        print(f"redis candidate {index}: ok")
-        return url
-    raise RuntimeError("no Redis candidate could authenticate; check the local container")
-
-
-def server_env(fixture_path: Path, creds: dict) -> dict:
-    env = dict(os.environ)
-    # This agent shell exports a local proxy base URL/token; load_dotenv() does not
-    # override existing variables, so drop them and let .env be authoritative.
-    for leaked in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"):
-        env.pop(leaked, None)
-    env.update({
-        "APP_ENV": "development",
-        "API_HOST": "127.0.0.1",
-        "CARTCARE_AUTH_MODE": "demo",
-        "CARTCARE_DEMO_CREDENTIALS": json.dumps(creds),
-        "REDIS_URL": local_redis_url(),
-        "CHROMA_HOST": os.getenv("H64_CHROMA_HOST", "127.0.0.1"),
-        "CHROMA_PORT": os.getenv("H64_CHROMA_PORT", "8001"),
-        "CARTCARE_BUSINESS_FIXTURE": str(fixture_path),
-        "PROMETHEUS_PORT": "0",
-        "CARTCARE_INTENT_LABELS": "0",
-    })
-    return env
+    return resolve()
 
 
 def wait_ready(base: str, proc: subprocess.Popen, log_path: Path, timeout_s: float = 120) -> None:
