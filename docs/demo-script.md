@@ -348,7 +348,25 @@ curl -sS -N -X POST "http://127.0.0.1:8000/chat/stream" \
 
 `-N` 关掉 curl 自己的缓冲。应当看到 `event: request` 先到，随后逐帧输出，最后是 `event: final`。可以顺手验证断连语义：帧到一半按 `Ctrl+C`，再查 `/trace/tool/<request_id>`，Trace 应当仍然完整（业务没有因为客户端断开被取消）。
 
-## 5. 产出
+## 5. 商家端控制台（/console）
+
+启动脚本会同时打印用户端与商家端的带凭据链接；加 `--open-console` 可以在启动时一起打开。
+
+| 页签 | 看什么 | 数据来源 |
+| --- | --- | --- |
+| 概览 | Agent 成功率、平均延迟、工具数、活跃告警、优化建议 | `/monitor`（admin） |
+| 审批队列 | 逐条批准/拒绝，操作后自动重新拉取 | `GET /actions` + `POST /actions/{id}/approve|reject`（reviewer） |
+| 会话轨迹 | 最近 20 次请求，点开看按步时间线与工具调用 | `/trace/tools`、`/trace/tool/{id}`（admin） |
+| 知识库 | 片段数、检索测试 | `/knowledge/stats`、`/search`（admin） |
+
+验收要点：
+
+- [ ] 审批队列里能看到刚才用户端提交的 800 元退款（`等待审批`）
+- [ ] 点「批准」后该行状态变化，且是**重新拉取**的结果（开发者工具里能看到第二次 `GET /actions`）
+- [ ] 只填 reviewer token 时，概览/轨迹/知识库会显示 403，这是预期的权限边界
+- [ ] 页面不显示任何"乐观更新"的完成态
+
+## 6. 产出
 
 - fixture/场景：`uv run python -m demo.prepare_h5_3`
 - 一次性凭据：`uv run python -m demo.print_credentials`

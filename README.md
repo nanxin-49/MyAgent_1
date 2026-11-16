@@ -59,11 +59,13 @@ H2-3 的 180 条逐 check 安全/工具指标因首段中断不可完整恢复�
 
 ## Demo
 
-启动后打开 <http://localhost:8000/demo>。页面消费真实 `/chat`、Trace 和 ActionService API；不补造工具结果或审批逻辑。
+启动后打开 <http://localhost:8000/demo>（用户端）。页面消费真实 `/chat`、Trace 和 ActionService API；不补造工具结果或审批逻辑。
+
+商家端在 <http://localhost:8000/console>：待审批队列、按步轨迹、知识库状态。它同样只调用既有接口，批准/拒绝走既有 Action API，不做乐观更新。`uv run python scripts/start_demo.py` 会把两端的带凭据链接一起打印出来。
 
 > 不录屏；真实浏览器截图、ActionResult/Trace 和测试记录见 [Demo Evidence](docs/demo-evidence/index.html)。
 
-可直接观察：政策问答与 citation、订单/物流查询、库存澄清、退款允许/需审批/拒绝、取消、越权拦截、转人工；Pending approval 可 Approve / Reject / Resume。
+可直接观察：政策问答与 citation、订单/物流查询、库存澄清、退款允许/需审批/拒绝、取消、越权拦截、转人工；Pending approval 可 Approve / Reject / Resume（用户端回合卡片或商家端队列均可）。
 
 ## 快速开始
 

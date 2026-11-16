@@ -114,3 +114,34 @@ body.busy .status{color:var(--accent)}
 .progress-list li::marker{color:var(--ink-3)}
 .meta{font-size:12.5px;color:var(--ink-3)}
 .error{color:var(--err);font-size:13px}
+
+/* ── merchant console ─────────────────────────────────────────────────────── */
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tab{border:1px solid transparent;background:transparent;color:var(--ink-2);
+  padding:7px 12px;border-radius:999px;font:inherit;font-size:13px;cursor:pointer}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected="true"]{background:var(--accent-soft);color:#0b4a43;font-weight:600}
+.console{max-width:1200px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:18px}
+.tab-panel{padding:20px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:12px 0}
+.metric{background:var(--surface-2);border-radius:var(--radius-sm);padding:12px 14px;
+  display:flex;flex-direction:column;gap:2px}
+.metric-label{font-size:12px;color:var(--ink-3)}
+.metric-value{font-size:22px;letter-spacing:-.02em}
+.metric-hint{font-size:12px;color:var(--ink-3)}
+.list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.split{display:grid;grid-template-columns:minmax(240px,1fr) 2fr;gap:16px;margin-top:10px}
+@media (max-width:820px){.split{grid-template-columns:1fr}}
+.queue{width:100%;border-collapse:collapse;font-size:13px}
+.queue th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;
+  color:var(--ink-3);border-bottom:1px solid var(--line);padding:8px 6px}
+.queue td{border-bottom:1px solid var(--line);padding:9px 6px;vertical-align:middle}
+.queue td .btn{padding:5px 10px;font-size:12px;margin-right:6px}
+.row{text-align:left;border:1px solid var(--line);background:var(--surface-2);
+  border-radius:var(--radius-sm);padding:9px 11px;font:inherit;font-size:13px;cursor:pointer}
+.row:hover{border-color:var(--accent);color:var(--accent)}
+.step{border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px;
+  background:var(--surface);display:flex;flex-direction:column;gap:4px}
+.step-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.search{display:flex;gap:8px;margin-top:14px}
+.search input{flex:1;padding:9px 11px;border:1px solid var(--line);border-radius:var(--radius-sm);font:inherit}

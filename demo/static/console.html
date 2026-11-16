@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CartCare · 商家端控制台</title>
+<link rel="stylesheet" href="/demo-assets/style.css">
+<script defer src="/demo-assets/app/core.js"></script>
+<script defer src="/demo-assets/app/console.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">CartCare<span>商家端控制台</span></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-overview" data-tab="overview" aria-selected="true">概览</button>
+    <button class="tab" role="tab" id="tab-approvals" data-tab="approvals" aria-selected="false">审批队列</button>
+    <button class="tab" role="tab" id="tab-traces" data-tab="traces" aria-selected="false">会话轨迹</button>
+    <button class="tab" role="tab" id="tab-knowledge" data-tab="knowledge" aria-selected="false">知识库</button>
+  </nav>
+  <div class="topbar-right">
+    <span id="status" role="status" aria-live="polite" class="status">就绪</span>
+  </div>
+</header>
+
+<main class="console">
+  <section class="panel tab-panel" id="panel-overview">
+    <div class="panel-head"><h2>运行概览</h2>
+      <button type="button" class="btn ghost" id="refresh-overview">刷新</button></div>
+    <p id="credential-source" class="meta">未收到启动脚本注入的凭据；控制台需要 reviewer / admin token。</p>
+    <div id="metrics" class="metrics"></div>
+    <div id="alerts" class="list"></div>
+    <details id="manual-credentials" class="manual">
+      <summary>手动填写 token</summary>
+      <label>Reviewer Bearer token<input id="reviewer-token" type="password" autocomplete="off"></label>
+      <label>Admin Bearer token<input id="admin-token" type="password" autocomplete="off"></label>
+    </details>
+  </section>
+
+  <section class="panel tab-panel" id="panel-approvals" hidden>
+    <div class="panel-head"><h2>待审批动作</h2>
+      <label class="field-inline">状态
+        <select id="approval-status">
+          <option value="awaiting_approval" selected>等待审批</option>
+          <option value="">全部</option>
+          <option value="completed">已完成</option>
+          <option value="rejected">已拒绝</option>
+        </select>
+      </label>
+      <button type="button" class="btn ghost" id="refresh-approvals">刷新</button></div>
+    <div id="approvals" class="list"></div>
+  </section>
+
+  <section class="panel tab-panel" id="panel-traces" hidden>
+    <div class="panel-head"><h2>最近会话</h2>
+      <button type="button" class="btn ghost" id="refresh-traces">刷新</button></div>
+    <div class="split">
+      <div id="traces" class="list"></div>
+      <div id="trace-detail" class="list"></div>
+    </div>
+  </section>
+
+  <section class="panel tab-panel" id="panel-knowledge" hidden>
+    <div class="panel-head"><h2>知识库</h2>
+      <button type="button" class="btn ghost" id="refresh-knowledge">刷新</button></div>
+    <div id="knowledge" class="metrics"></div>
+    <form id="search-form" class="search">
+      <label class="sr-only" for="search-query">检索词</label>
+      <input id="search-query" placeholder="检索知识库，例如：退款到账时间">
+      <button type="submit" class="btn primary">检索</button>
+    </form>
+    <div id="search-results" class="list"></div>
+  </section>
+</main>
+</body>
+</html>

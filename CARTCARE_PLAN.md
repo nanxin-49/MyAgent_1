@@ -74,7 +74,7 @@
 | H6-3 | 多模型对比与成本优化 | G6 | H5-1 | 3 天 | cut | |
 | H6-4 | 流式输出 / 可观测平台（可选） | G6 | H5-1 | 3 天 | done | [H6-4](docs/reports/H6-4.md) |
 | H7-1 | 商家端只读列表接口（GET /actions、GET /handoffs） | G7 | H5-1 | 0.5 天 | verify | [H7-1](docs/reports/H7-1.md) |
-| H7-2 | 商家端控制台 /console（审批队列 / 轨迹 / 知识库） | G7 | H7-1 | 1 天 | todo | |
+| H7-2 | 商家端控制台 /console（审批队列 / 轨迹 / 知识库） | G7 | H7-1 | 1 天 | verify | [H7-2](docs/reports/H7-2.md) |
 
 G6 的任务必须在 G5 全部完成后才开始。
 

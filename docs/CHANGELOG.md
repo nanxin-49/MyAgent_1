@@ -512,3 +512,15 @@
 - **限制**：队列只有 `limit` 没有游标；`/handoffs` 重启即丢。
 - **报告**：`docs/reports/H7-1.md`。
 - **状态**：H7-1 `todo → verify`。
+
+## 2026-11-16 — H7-2 商家端控制台
+
+- **新增**：`GET /console`（与 `/demo` 共用 `_demo_page()` 的票据内联）与 `demo/static/console.html` + `app/console.js`。
+- **四个页签**：概览（`/monitor` 的成功率/延迟/告警/建议）、审批队列（`GET /actions`，批准/拒绝后**重新拉取**）、会话轨迹（`/trace/tools` → 按步时间线）、知识库（片段数 + 检索）。
+- **边界**：页面只调用既有接口，没有 Policy 实现、没有乐观更新；概览/轨迹/知识库需要 admin，审批需要 reviewer。
+- **启动脚本**：打印 `/console` 带凭据链接，`--open-console` 可一起打开。
+- **测试**：新增 `tests/console_ui.test.cjs` 5 条；`test_demo_ui.py` 与 `test_demo_launcher_injection.py` 增加 `/console` 静态与注入断言。全量 `pytest` **926 passed / 12 skipped**；Node **28 passed**；`git diff --check` 通过。
+- **实测**：真实 HTTP 下用注入的 token 逐个调用四个数据源均 200；reviewer 访问 `/monitor` 为 403；不带票据的 `/console` 不含任何凭据。
+- **限制**：无分页/筛选/导出；概览是按 Agent 聚合均值，不是请求级 p95。
+- **报告**：`docs/reports/H7-2.md`。
+- **状态**：H7-2 `todo → verify`。

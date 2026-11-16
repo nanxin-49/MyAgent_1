@@ -141,6 +141,8 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-docker", action="store_true", help="do not touch containers")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    parser.add_argument("--open-console", action="store_true",
+                        help="also open the merchant console /console")
     parser.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
     parser.add_argument("--scenarios", type=Path, default=DEFAULT_SCENARIOS)
     args = parser.parse_args()
@@ -194,14 +196,20 @@ def main() -> int:
         # are not always persisted, but a query string always arrives. The server
         # inlines the credentials into the HTML when the ticket matches.
         launch_url = f"{base}/demo?t={ticket}"
+        console_url = f"{base}/console?t={ticket}"
         if not args.no_browser:
             webbrowser.open(launch_url)
+            if args.open_console:
+                webbrowser.open(console_url)
 
         say()
         say("=" * 62)
-        say(f"  页面        {base}/demo")
+        say(f"  用户端      {base}/demo")
         say("              带凭据的启动链接（浏览器没自动打开就手动粘这一行）：")
         say(f"              {launch_url}")
+        say(f"  商家端      {base}/console")
+        say(f"              {console_url}")
+        say("              用 --open-console 可以启动时一起打开")
         say(f"  轨迹视图    {base}/trace/view")
         say(f"  API 文档    {base}/docs")
         say()

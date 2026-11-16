@@ -24,6 +24,12 @@ def test_demo_static_smoke():
     assert 'id="stream-mode"' in http.get('/demo').text
     assert http.get('/demo-assets/app/core.js').status_code == 200
     assert http.get('/demo-assets/app/customer.js').status_code == 200
+    assert http.get('/demo-assets/app/console.js').status_code == 200
+    console = http.get('/console')
+    assert console.status_code == 200
+    assert '商家端控制台' in console.text
+    for tab in ('tab-overview', 'tab-approvals', 'tab-traces', 'tab-knowledge'):
+        assert f'id="{tab}"' in console.text
     assert http.get('/demo-assets/style.css').status_code == 200
     scenarios = http.get('/demo-assets/scenarios.json').json()
     assert len(scenarios) == 10

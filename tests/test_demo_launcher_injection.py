@@ -43,6 +43,15 @@ def test_matching_ticket_inlines_the_credentials(launched):
     assert 'id="identity"' in response.text
 
 
+def test_console_page_gets_the_same_ticket_treatment(launched):
+    response = client().get("/console", params={"t": TICKET})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert MARKER in response.text
+    assert "商家端控制台" in response.text
+    assert MARKER not in client().get("/console").text
+
+
 def test_page_without_the_ticket_carries_no_credentials(launched):
     for response in (client().get("/demo"),
                      client().get("/demo", params={"t": "x" * 43})):

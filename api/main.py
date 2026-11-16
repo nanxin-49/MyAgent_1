@@ -316,25 +316,41 @@ _DEMO = pathlib.Path(_ROOT) / "demo" / "static"
 app.mount("/demo-assets", StaticFiles(directory=_DEMO), name="demo-assets")
 
 
-@app.get("/demo", include_in_schema=False)
-async def demo_ui(t: Optional[str] = None):
-    """Demo page. When the launcher supplies the ticket, credentials are inlined.
+def _demo_page(filename: str, ticket: Optional[str]):
+    """Serve a demo page, inlining credentials when the launcher's ticket matches.
 
     The fragment and cookies both proved unreliable in at least one browser setup
     (fragments dropped by the opener, cookies not persisted), while a query string
     always arrives. So the ticket travels in ``?t=`` and the tokens are written into
     the HTML body of that one response — no browser state required.
     """
+    path = _DEMO / filename
     launch = _demo_launch()
-    if launch is None or not t or not hmac.compare_digest(t, launch["ticket"]):
-        return FileResponse(_DEMO / "index.html")
-    page = (_DEMO / "index.html").read_text(encoding="utf-8")
+    if launch is None or not ticket or not hmac.compare_digest(ticket, launch["ticket"]):
+        return FileResponse(path)
+    page = path.read_text(encoding="utf-8")
     # ``</`` inside a JSON string would close the script element early.
     payload = json.dumps(launch["tokens"], ensure_ascii=False).replace("</", "<\\/")
     script = ("<script>window.__CARTCARE_DEMO_CREDENTIALS__ = "
               f"{payload};</script>\n</head>")
     return HTMLResponse(page.replace("</head>", script, 1),
                         headers={"Cache-Control": "no-store"})
+
+
+@app.get("/demo", include_in_schema=False)
+async def demo_ui(t: Optional[str] = None):
+    """Customer side of the demo."""
+    return _demo_page("index.html", t)
+
+
+@app.get("/console", include_in_schema=False)
+async def console_ui(t: Optional[str] = None):
+    """Merchant side: approval queue, traces and knowledge status.
+
+    Read/write goes through the existing APIs only — this page never implements
+    policy and never executes an action itself.
+    """
+    return _demo_page("console.html", t)
 
 
 # ── 请求/响应模型 ─────────────────────────────────────────────────────────────
