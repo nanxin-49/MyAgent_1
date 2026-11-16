@@ -422,3 +422,13 @@
 - **预算台账（如实）**：授权 6 请求 / USD 0.01；本任务累计 **17 请求 / 约 USD 0.0068**，请求数超授权、金额未超。多出的两次是核验时把「写诗」当成会被范围兜底拦下的请求（`写诗` 不在 H6-2 的五类越权类目里），实际调用了模型。
 - **验证**：新增 `tests/test_demo_local_env.py` 6 条（凭据改写、候选顺序、剔除代理变量、loopback 边界）；全量 `pytest` **902 passed / 12 skipped**；Node **16 passed**；`git diff --check` 通过。
 - **文档**：`docs/demo-script.md` 新增第 0 节「一键启动（推荐）」，原手动步骤降为 0.5 节。
+
+## 2026-11-15 — 一键启动脚本修复：Redis 端口与密码改为自动发现
+
+- **现象**：用户运行 `uv run python scripts/start_demo.py` 失败：`没有可用的 Redis`。
+- **根因**：`docker compose up -d redis` 按 `${REDIS_PORT:-6379}` 重建了容器（用户 shell 没有 `REDIS_PORT=16379`），密码也取自 `.env` 的 `REDIS_PASSWORD`；而脚本把端口写死 16379、把密码写死 compose 默认值，两处都错。
+- **修复**：`demo/local_env.py` 先向 compose 问实际映射端口（`docker compose port redis 6379`），再对所有「端口 × 凭据」组合逐个 `PING`，带 6 次重试等容器就绪；候选标签和端口可以打印，密码不打印。`scripts/start_demo.py` 启动容器后回报实际端口，并把 stderr 也设为 UTF-8（此前 traceback 在终端是乱码）。
+- **测试**：`tests/test_demo_local_env.py` 扩到 9 条（compose 端口解析、docker 缺失、候选顺序与去重、凭据去重、无密码 URL、环境剔除代理）。
+- **实测**：修后重跑，脚本命中 `.env REDIS_URL @ 127.0.0.1:6379`，`/ready` 通过，带 token 的 `/chat/stream` 返回 `request → step×2 → tool → step×2 → stop(completed) → answer → final`。
+- **预算**：这次验证多花 2 次模型请求（查订单走了模型），本任务累计约 19 请求 / USD 0.0073。
+- **验证**：全量 `pytest` **905 passed / 12 skipped**；Node **16 passed**；`git diff --check` 通过。

@@ -30,7 +30,7 @@ if str(ROOT) not in sys.path:
 
 import httpx
 
-from demo.local_env import server_env
+from demo.local_env import compose_host_port, server_env
 from demo.prepare_h5_3 import DEFAULT_FIXTURE, DEFAULT_SCENARIOS, prepare as prepare_fixture
 from demo.print_credentials import credentials as make_credentials
 
@@ -54,7 +54,10 @@ def ensure_containers(skip: bool) -> None:
         say("      docker compose 失败，继续尝试启动服务：")
         say("      " + (result.stderr or result.stdout).strip().splitlines()[-1][:200])
         return
-    say("      已就绪")
+    # compose publishes ${REDIS_PORT:-6379}; report what it actually mapped instead
+    # of assuming the historical 16379.
+    published = compose_host_port()
+    say(f"      已就绪（Redis 宿主机端口 {published if published else '未解析到，稍后按候选探测'}）")
 
 
 def write_fixture(fixture: Path, scenarios: Path) -> None:
@@ -94,8 +97,9 @@ def main() -> int:
     parser.add_argument("--scenarios", type=Path, default=DEFAULT_SCENARIOS)
     args = parser.parse_args()
 
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
     base = f"http://127.0.0.1:{args.port}"
     say("CartCare 本地演示")

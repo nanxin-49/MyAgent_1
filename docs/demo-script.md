@@ -13,7 +13,8 @@ uv run python scripts/start_demo.py
 它会依次：启动 Redis/Chroma 容器 → 重新生成演示 fixture（退款窗口重新计时）→ 生成一次性 Demo 凭据 → 在 127.0.0.1 启动 API → 等 `/ready` 通过后打开浏览器 `/demo` → 终端打印四个 token（客户 ×2、审阅、管理）。`Ctrl+C` 停止服务。
 
 - `--no-docker`：不动容器；`--no-browser`：不自动开浏览器；`--port 8000`：换端口。
-- Redis 凭据靠**逐个候选探测**（`.env` 里那个密码在本机是过期的），日志只打印命中的候选序号，不打印任何值。
+- **Redis 端口和密码都是自动发现的**：`docker compose up` 发布的是 `${REDIS_PORT:-6379}`，密码取自 `.env` 的 `REDIS_PASSWORD`，容器重建后两者都可能变（本机就从 16379/cartcare123 变成了 6379/`.env` 里的密码）。脚本会先向 compose 问实际映射端口，再对所有「端口 × 凭据」组合逐个 `PING`，只打印命中的标签和端口，不打印密码。
+- 手动准备时若连不上，先跑 `docker compose port redis 6379` 看真实端口，别照着本文的 16379 硬写。
 - 日志写到 `logs/start_demo.log`，启动失败先看这里。
 - 下面各节是手动等价步骤，需要逐步控制环境时再用。
 
