@@ -524,3 +524,12 @@
 - **限制**：无分页/筛选/导出；概览是按 Agent 聚合均值，不是请求级 p95。
 - **报告**：`docs/reports/H7-2.md`。
 - **状态**：H7-2 `todo → verify`。
+
+## 2026-11-16 — 新增 AGENTS.md 交接文档
+
+- **目的**：让接手的 Agent（Codex / 另一个会话）不必通读仓库，就能知道每个文件的职责、本机环境怎么起、当前处于什么状态。
+- **新增**：根目录 `AGENTS.md`——30 秒速览、必读顺序、环境（工具链实测版本、依赖服务、`.env` 规则、`ANTHROPIC_*` 泄漏与 Redis 凭据探测两个已踩过的坑）、逐层文件地图（`api/` `agents/` `core/` `actions/` `policies/` `providers/` `mcp/` `mcp_server/` `memory/` `monitor/` `evaluation/` `demo/` `skills/` `tests/` `docs/` `cash/`）、可执行调用路径、运行命令、任务状态快照、改动约定浓缩、交接检查表。
+- **边界**：协作规则仍以 `CLAUDE.md` 为准，任务与状态以 `CARTCARE_PLAN.md` 为准，架构细节只在 `docs/architecture.md` 与 `wiki/重点代码.md` 维护；`AGENTS.md` 不复述这三处的内容。
+- **验证**：起始 HEAD `5b4711a`；`uv lock --check` 53 packages；`pytest` **926 passed / 12 skipped**；Node（demo + console）**28 passed**；`git diff --check` 通过。
+- **发现（未修改，已记入 `AGENTS.md` §6.4）**：`evaluation/README.md` 末尾指向已归档的 `docs/project-organization.md`，链接是死的；`wiki/重点代码.md` 仍写 `demo/static/demo.js`，该文件已拆成 `demo/static/app/core.js` + `app/customer.js`。
+- **状态**：文档改动，无任务 ID；不涉及 `CARTCARE_PLAN.md` 状态表。
