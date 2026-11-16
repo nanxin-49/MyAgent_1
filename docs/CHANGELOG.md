@@ -466,3 +466,12 @@
 - **验证**：真实 HTTP 端到端——handoff 303→`/demo` 并保存 cookie、`/demo-config` 返回同一组 token、无 cookie 与错 ticket 均 404、页面 200 且含身份下拉框。
 - **测试**：新增 `tests/test_demo_handoff.py` 6 条；`tests/demo_ui.test.cjs` 增至 22 条（新增握手注入与 404 回退两条，并把按下标断言的请求改成按 URL 查找）。
 - **全量**：`pytest` **915 passed / 12 skipped**；Node **22 passed**；`git diff --check` 通过。
+
+## 2026-11-15 — 凭据注入改为「票据 + 服务端内联」
+
+- **证据**：访问日志显示 `/demo?launch=…` 到达了服务端（query 有效），但片段没到；改用握手后 `/demo-handoff` 303 成功，而页面随后的 `/demo-config` **没有 cookie**。结论：这台机器的浏览器环境里 query 能过、fragment 被丢、cookie 不被保存。
+- **方案**：启动脚本开 `/demo?t=<票据>`；服务端核对票据后把凭据内联进这次响应的 HTML（`window.__CARTCARE_DEMO_CREDENTIALS__`），页面直接使用，不依赖任何浏览器状态。删除 `/demo-handoff`、`/demo-config` 与 cookie 逻辑。
+- **安全**：票据由启动脚本生成、经 `CARTCARE_DEMO_LAUNCH` 交给服务端；票据不匹配或无启动脚本时返回原样页面；响应 `no-store`；JSON 里的 `</` 转义防止 `<script>` 提前闭合（有测试）。票据会出现在本地访问日志的 URL 里（logs/ 已忽略），凭据不出现。
+- **实测**：真实 HTTP 下带票据的 `/demo` 200 + `no-store` + 内联脚本与启动脚本 token 完全一致；不带票据的页面不含任何凭据。
+- **测试**：`tests/test_demo_launcher_injection.py` 5 条（票据不匹配、无启动脚本、畸形载荷、脚本闭合转义）；Node 22 条（内联注入与手动回退）。
+- **全量**：`pytest` **914 passed / 12 skipped**；Node **22 passed**；`git diff --check` 通过。

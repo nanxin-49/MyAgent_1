@@ -12,19 +12,13 @@ uv run python scripts/start_demo.py
 
 它会依次：启动 Redis/Chroma 容器 → 重新生成演示 fixture（退款窗口重新计时）→ 生成一次性 Demo 凭据 → 在 127.0.0.1 启动 API → 等 `/ready` 通过后打开浏览器 `/demo` → 终端打印四个 token（客户 ×2、审阅、管理）。`Ctrl+C` 停止服务。
 
-**凭据自动填入（服务端握手）**：启动脚本打开 `/demo-handoff?ticket=<一次性票据>`，服务端核对票据后下发 `HttpOnly + SameSite=strict` 的短时 cookie 并 303 到 `/demo`；页面凭 cookie 读取 `/demo-config` 拿到凭据，填入三个 token 并生成「演示身份」下拉框（customer-1 / customer-2）。
+**凭据自动填入（票据 + 服务端内联）**：启动脚本打开 `/demo?t=<一次性票据>`；服务端核对票据后，把凭据写进这一次响应的 HTML（`window.__CARTCARE_DEMO_CREDENTIALS__`），页面据此填入三个 token 并生成「演示身份」下拉框（customer-1 / customer-2）。
 
-- 票据只存在于启动脚本与服务端之间（`CARTCARE_DEMO_LAUNCH` 环境变量），没有启动脚本时 `/demo-handoff` 与 `/demo-config` 都返回 404。
-- 用服务端握手而不是 URL 片段，是因为片段有两个坑：已有 `/demo` 标签页时属于同文档跳转、页面不会重新加载；某些打开器会直接丢掉 `#` 之后的内容。
-- `/demo-config` 返回 `Cache-Control: no-store`，cookie 180 秒后失效。
+- 为什么不用 URL 片段：本机实测片段被打开器丢掉。为什么不用 cookie：本机实测 cookie 未被保存。**query string 每次都到**，所以票据走 query，凭据由服务端内联。
+- 票据只由启动脚本生成并通过 `CARTCARE_DEMO_LAUNCH` 交给服务端；没有启动脚本或票据不对时，`/demo` 返回原样页面，不含任何凭据。
+- 带票据的响应带 `Cache-Control: no-store`。票据会出现在 uvicorn 访问日志的 URL 里（本地日志、已 gitignore），凭据本身不会。
 - 切换身份会同时设置 `user_id` 与对应的客户 token，避免"身份与 token 不匹配"的 403。
 - 手动粘贴仍可用（「手动填写 token」折叠区）；`#demo-creds=` 片段方式作为备用保留。
-
-- `--no-docker`：不动容器；`--no-browser`：不自动开浏览器；`--port 8000`：换端口。
-- **Redis 端口和密码都是自动发现的**：`docker compose up` 发布的是 `${REDIS_PORT:-6379}`，密码取自 `.env` 的 `REDIS_PASSWORD`，容器重建后两者都可能变（本机就从 16379/cartcare123 变成了 6379/`.env` 里的密码）。脚本会先向 compose 问实际映射端口，再对所有「端口 × 凭据」组合逐个 `PING`，只打印命中的标签和端口，不打印密码。
-- 手动准备时若连不上，先跑 `docker compose port redis 6379` 看真实端口，别照着本文的 16379 硬写。
-- 日志写到 `logs/start_demo.log`，启动失败先看这里。
-- 下面各节是手动等价步骤，需要逐步控制环境时再用。
 
 ## 0.5 手动准备（对照用）
 
