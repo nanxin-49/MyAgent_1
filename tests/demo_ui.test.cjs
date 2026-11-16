@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../demo/static/demo.js'), 'utf8');
+// Same files the page loads, in the same order.
+const source = ['../demo/static/app/core.js', '../demo/static/app/customer.js']
+  .map(rel => fs.readFileSync(path.join(__dirname, rel), 'utf8')).join("\n");
 class Element {
   constructor(tag) {this.tagName = tag; this.children = []; this.events = {}; this.textContent = ''; this.value = ''; this.attributes = {};}
   // Getter-only on purpose: browsers expose dataset as a read-only DOMStringMap, so
@@ -33,7 +35,8 @@ function browser(responses = [], browserOptions = {}) {
     addEventListener: (name, handler) => {handlers[name] = handler;},
     location: {hash: browserOptions.hash || '', pathname: '/demo', search: ''},
     history: {replaceState: (state, title, url) => replaced.push(url)},
-    document: {getElementById: id => ids[id], createElement: tag => {
+    document: {body: {classList: {toggle: () => {}}},
+    getElementById: id => ids[id], createElement: tag => {
     const el = new Element(tag); all.push(el); return el;
   }, querySelectorAll: () => all}, fetch: async (url, init) => {
     requests.push({url, headers: init?.headers, body: init?.body ? JSON.parse(init.body) : undefined});
@@ -66,7 +69,12 @@ for (const status of ['low_confidence','no_answer','degraded', null]) {
     const card = b.CartCareDemo.renderTurn({message: 'policy', user_id: 'customer-1'}, {...chat, retrieval_status: status}, trace);
     assert.equal(b.CartCareDemo.view({...chat, retrieval_status: status}, trace).citations.length, 0);
     // Raw trace remains inspectable; citation panel alone contains no source.
-    const ragPanel = card.children.find(el => el.className === 'evidence').children[0];
+    const panels = [];
+    (function walk(node) {
+      if ((node.className || '').split(' ').includes('citations')) panels.push(node);
+      (node.children || []).forEach(walk);
+    })(card);
+    const ragPanel = panels[0];
     assert.ok(text(ragPanel).includes(status || 'not_requested'));
     assert.ok(!text(ragPanel).includes('demo:refund'));
   });
@@ -82,7 +90,7 @@ for (const command of ['Approve','Reject','Resume']) {
     b.ids['user-id'].value = 'customer-2';
     b.ids['customer-token'].value = 'customer-credential';
     b.ids['reviewer-token'].value = 'reviewer-credential';
-    await b.all.find(el => el.textContent === command).events.click();
+    await b.all.find(el => el.getAttribute('data-command') === command).events.click();
     const request = b.requests.at(-1);
     assert.equal(request.url, `/actions/action-1/${command.toLowerCase()}`);
     assert.equal(request.body.user_id, 'customer-1');
@@ -121,7 +129,7 @@ test('policy deny and completed simulated action render actual outcomes', () => 
 test('no trace cannot manufacture successful action from answer text', () => {
   const b = browser();
   const card = b.CartCareDemo.renderTurn({message: 'refund', user_id: 'customer-1'}, {...chat, response: 'refund completed'}, {found: false});
-  assert.ok(text(card).includes('未观测到 ActionService 结果'));
+  assert.ok(text(card).includes('本次没有观测到状态变更动作'));
   assert.ok(text(card).includes('Trace 未找到'));
 });
 test('launcher credentials are prefilled from the fragment and the hash is cleared', () => {
@@ -133,7 +141,7 @@ test('launcher credentials are prefilled from the fragment and the hash is clear
   assert.equal(b.ids['customer-token'].value, 'cust-1-token');
   assert.equal(b.ids['reviewer-token'].value, 'reviewer-token');
   assert.equal(b.ids['admin-token'].value, 'admin-token');
-  assert.ok(b.ids['credential-source'].textContent.includes('已从启动脚本注入'));
+  assert.ok(b.ids['credential-source'].textContent.includes('启动脚本已注入'));
   // The URL fragment must not linger in the address bar or history.
   assert.equal(b.replaced.at(-1), '/demo');
   // One dropdown entry per customer identity, carrying its token.
@@ -152,7 +160,7 @@ test('credentials inlined by the server are applied on load', () => {
   assert.equal(b.ids['customer-token'].value, 'cust-1-token');
   assert.equal(b.ids['reviewer-token'].value, 'reviewer-token');
   assert.equal(b.ids['admin-token'].value, 'admin-token');
-  assert.ok(b.ids['credential-source'].textContent.includes('已从启动脚本注入'));
+  assert.ok(b.ids['credential-source'].textContent.includes('启动脚本已注入'));
   assert.equal(b.ids.identity.children.map(o => o.textContent).join(','), 'customer-1,customer-2');
   assert.equal(b.requests.filter(r => r.url === '/demo-config').length, 0);
 });
@@ -259,9 +267,12 @@ test('streaming turn renders progress lines, then the final answer and trace', a
   assert.ok(b.requests.some(r => r.url === '/trace/tool/req-1'));
 
   const progress = text(b.ids['stream-progress']);
-  for (const value of ['req-1', 'step 1 · started', '820 ms', '工具 request_refund · dangerous · ok',
-    'Policy require_approval · awaiting_approval', '审批 awaiting_approval · action-1',
-    '停止原因 awaiting_approval', '回答已生成（已通过一致性检查）', 'final 已收到']) assert.ok(progress.includes(value), value);
+  for (const value of ['req-1', '第 1 步 · 调用模型', '820 ms',
+    '调用工具 request_refund · dangerous · 成功',
+    '策略判定 require_approval · awaiting_approval', '等待人工审批 · action-1',
+    '停止原因 awaiting_approval', '回答已生成（已通过一致性检查）', '本轮结束']) {
+    assert.ok(progress.includes(value), value);
+  }
   assert.ok(text(b.ids.turns).includes('退款申请已提交，等待审批。'));
   assert.equal(b.ids['conv-id'].value, 'conv-1');
   // Progress lines must never render the raw answer before the validated frame.

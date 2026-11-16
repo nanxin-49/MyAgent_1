@@ -491,3 +491,13 @@
 - **测试**：假 DOM 的 `Element` 现在把 `dataset` 建模为只读访问器（与浏览器一致），并新增回归用例「注入凭据后场景按钮仍渲染」。用旧代码跑，**5 条用例变红**。
 - **实测**：用服务端真实返回的 `demo.js` + 真实注入凭据 + 真实 `scenarios.json` 在 Node 里跑一遍：身份下拉 2 项、客户 token 已填、**场景按钮 10 个**（首个 `FAQ / policy`）。
 - **全量**：`pytest` **915 passed / 12 skipped**；Node **23 passed**；`git diff --check` 通过。
+
+## 2026-11-16 — 用户端页面重构（P1）
+
+- **结构**：`demo/static/demo.js` 拆成两层——`app/core.js`（DOM 助手、HTTP/SSE、凭据注入，挂 `globalThis.CartCare`）与 `app/customer.js`（对话卡片、动作卡、引用、执行证据，挂 `CartCareDemo`）。页面按同一顺序加载；Node 测试按同样顺序拼接后运行，保持"测的就是页面在跑的那份代码"。
+- **布局**：改为对话优先的双栏。左侧是对话流（用户气泡 + Agent 回答卡片），右侧是场景、凭据、链接；每轮卡片内包含「动作与审批」「引用来源」「执行证据（默认折叠）」。
+- **视觉**：新增一套设计 token（颜色/圆角/阴影/字体）、状态徽章（已完成/等待审批/已拒绝）、按钮层级（primary/ghost）、空状态与进度列表。仍然零依赖、零构建，FastAPI 直接托管。
+- **行为不变**：动作状态只来自 `action_result`；审批仍走既有 API；进度区不显示回答正文；凭据注入与身份下拉保留。
+- **测试**：Node 23 passed（更新断言以匹配新文案与结构，新增稳定的 `data-command` 测试钩子）；`pytest` **915 passed / 12 skipped**；`git diff --check` 通过。
+- **实测**：用服务端真实返回的 `core.js`/`customer.js` + 真实注入凭据 + 真实 `scenarios.json` 在 Node 里跑一遍：身份下拉 2 项、客户 token 已填、场景 10 个、凭据提示正确。
+- **后续（P2）**：商家端 `/console` 与两个只读列表接口（`GET /actions`、`GET /handoffs`）——已获用户批准，本轮未做。

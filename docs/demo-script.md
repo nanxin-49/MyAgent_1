@@ -291,10 +291,10 @@ curl -sS "http://127.0.0.1:8000/trace/tool/$REQUEST_ID" \
 
 前置：按第 0 节起好服务、打开 <http://127.0.0.1:8000/demo>、填好 Customer / Admin token。
 
-1. 勾选发送按钮旁的 **「流式进度（/chat/stream）」**。
+1. 勾选输入框下方的 **「流式进度」**（默认已勾选）。
 2. 粘贴并发送：`请为订单 ORD-DEMO-APPROVAL 提交 800 元退款。`
 3. 观察发送期间的状态框与进度面板。
-4. `final` 到达后，确认页面下方出现完整卡片（回答、Action 卡片、Tool Trace）。
+4. `final` 到达后，确认对话区出现完整回合卡片（回答、动作与审批、引用、可展开的执行证据）。
 5. 在开发者工具 Network 里确认这一条请求是 **`/chat/stream`**，响应头 `content-type: text/event-stream`。
 
 ### 4.2 期望画面（顺序敏感）
@@ -302,20 +302,20 @@ curl -sS "http://127.0.0.1:8000/trace/tool/$REQUEST_ID" \
 进度面板里从上到下依次出现：
 
 ```text
-request_id xxxxxxxx · single
-step 1 · started
-step 1 · finished · 820 ms
-工具 get_order · read · ok
-工具 get_refund_status · read · ok
-工具 request_refund · dangerous · ok
-Policy require_approval · awaiting_approval
-审批 awaiting_approval · act_xxxxxxxx
+已受理 · xxxxxxxx
+第 1 步 · 调用模型
+第 1 步 · 模型返回 · 820 ms
+调用工具 get_order · read · 成功
+调用工具 get_refund_status · read · 成功
+调用工具 request_refund · dangerous · 成功
+策略判定 require_approval · awaiting_approval
+等待人工审批 · act_xxxxxxxx
 停止原因 awaiting_approval
 回答已生成（已通过一致性检查）
-final 已收到
+本轮结束
 ```
 
-其中步数与工具条数取决于模型当轮怎么规划（可能先查订单再提交，也可能直接提交），**但 `Policy` 与 `审批` 两行必须出现在 `final 已收到` 之前，且最终回答不能把待审批说成已完成**。
+其中步数与工具条数取决于模型当轮怎么规划（可能先查订单再提交，也可能直接提交），**但「策略判定」与「等待人工审批」两行必须出现在「回答已生成」之前，且最终回答不能把待审批说成已完成**。
 
 ### 4.3 检查项
 

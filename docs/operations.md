@@ -97,7 +97,8 @@ Chroma 只通过外部 HTTP Server 访问；不支持嵌入式 fallback。非空
 ```bash
 uv lock --check
 uv run python -m pytest -q
-node --check demo/static/demo.js
+node --check demo/static/app/core.js
+node --check demo/static/app/customer.js
 node --test tests/demo_ui.test.cjs
 git diff --check
 ```

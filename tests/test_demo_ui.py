@@ -22,7 +22,8 @@ def test_demo_static_smoke():
     assert http.get('/demo').status_code == 200
     assert 'CartCare' in http.get('/demo').text
     assert 'id="stream-mode"' in http.get('/demo').text
-    assert http.get('/demo-assets/demo.js').status_code == 200
+    assert http.get('/demo-assets/app/core.js').status_code == 200
+    assert http.get('/demo-assets/app/customer.js').status_code == 200
     assert http.get('/demo-assets/style.css').status_code == 200
     scenarios = http.get('/demo-assets/scenarios.json').json()
     assert len(scenarios) == 10
