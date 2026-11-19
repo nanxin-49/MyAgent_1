@@ -97,9 +97,9 @@ Trace 记录 request_id、工具、校验参数、结果摘要、检索与引用
 
 `POST /chat/stream` 用 SSE 推送一次对话的进度：模型步、工具调用、Policy 决定、进入审批。回答文本在输出一致性检查、提示词拦截与引用渲染之后**整段推送一次**，因此流式路径不会先展示随后被撤回的动作宣称。进度事件是真流式的，答案不是逐 token 的——这是有意的取舍，理由见 [流式事件协议](streaming-protocol.md)。客户端断开不取消业务执行。
 
-## 评测隔离
+## 离线评测边界
 
-`/eval/run` 每轮通过独立 Runtime、模拟业务 state、ActionService/Store 和 RAG 管理器执行；使用固定测试 Principal，保留 Policy/HITL，不接入聊天 Memory。评测不会回退到生产 Runtime。
+`POST /eval/run` 已退役。应用启动不再装配评测器、离线意图诊断器或实验 Runtime；客服、审批和恢复路径不依赖 `evaluation/`。该目录暂时保留历史离线工具与实验材料，后续按主线精简计划移出。
 
 ## 相关文档
 

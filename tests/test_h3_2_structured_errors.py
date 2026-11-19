@@ -12,9 +12,9 @@ from agents.tools import make_tool
 from core.harness import HarnessConfig
 from core.tool_contract import (ToolExecutionResult, suggested_action_for,
                                 truncate_tool_payload)
-from evaluation.prepare_online_eval import prepare
-from evaluation.scripted_model import ScriptedModel, script_from_file
-from evaluation.topology_experiment import isolated_business
+from demo.fixtures import prepare
+from tests.support.fakes import ScriptedModel, script_from_file
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,7 +116,7 @@ def _request(message="查订单 ORD-MISSING", conv="h32"):
 
 
 def test_error_feedback_on_exposes_structured_fields():
-    turns = script_from_file("evaluation/scripts/error_feedback_not_found.json")._turns
+    turns = script_from_file("tests/fixtures/tool_scripts/error_feedback_not_found.json")._turns
     runtime, model = _runtime(turns, HarnessConfig())
     asyncio.run(runtime.run(_request()))
     payload = json.loads(model.calls[1]["messages"][-1]["content"][0]["content"])
@@ -126,7 +126,7 @@ def test_error_feedback_on_exposes_structured_fields():
 
 
 def test_error_feedback_off_still_hides_everything():
-    turns = script_from_file("evaluation/scripts/error_feedback_not_found.json")._turns
+    turns = script_from_file("tests/fixtures/tool_scripts/error_feedback_not_found.json")._turns
     runtime, model = _runtime(turns, HarnessConfig.evaluation(error_feedback=False))
     asyncio.run(runtime.run(_request()))
     payload = json.loads(model.calls[1]["messages"][-1]["content"][0]["content"])

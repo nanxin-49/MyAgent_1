@@ -123,10 +123,10 @@
 - 检查点：`GET /checkpoints/{request_id}`、`POST /checkpoints/{request_id}/resume`
 - 知识：`POST /search`、`POST /knowledge/add`、`POST /knowledge/upload`、`GET /knowledge/stats`
 - 可观测：`GET /monitor`、`GET /metrics`、`GET /trace/tool/{request_id}`、`GET /trace/tools`、`GET /trace/view`（HTML）
-- 评测与技能：`POST /eval/run`、`GET /skills`、`POST /skills/reload`
+- 技能：`GET /skills`、`POST /skills/reload`；`POST /eval/run` 已退役
 - MCP 桥：`POST /internal/tool-call`（`require_admin` + `MCP_BRIDGE_TOOLS` 白名单）
 
-权限约定：`require_admin` 用于 Trace / 监控 / 知识库 / 评测；客户只能读自己的动作与检查点；评审员按 `review_customers` 收窄。
+权限约定：`require_admin` 用于 Trace / 监控 / 知识库；客户只能读自己的动作与检查点；评审员按 `review_customers` 收窄。
 
 ### 3.3 Agent 层：`agents/`
 
@@ -223,7 +223,7 @@
 | `evaluation/rag_quality/` | 冻结的检索数据集 v1/v2、dev 校准、阈值扫描 —— **冻结资产，不要改**（`tests/test_rag_frozen_v2.py` 校验哈希）。 |
 | `evaluation/answerability/` | 答案边界数据集与人工复核材料（同样冻结）。 |
 | `evaluation/reports/` | 历史评测证据，**只读**；新结果放新目录，不覆盖旧报告。 |
-| 其他顶层脚本 | `run_system_eval.py`（确定性组件回放）、`run_baseline.py`（真实 HTTP 基线）、`run_support_regression.py`、`run_support_memory_acceptance.py`、`run_topology_comparison.py`（历史 Multi 对比）、`evaluator.py`（`/eval/run` 用） |
+| 其他顶层脚本 | `run_system_eval.py`（确定性组件回放）、`run_baseline.py`（真实 HTTP 基线）、`run_support_regression.py`、`run_support_memory_acceptance.py`、`run_topology_comparison.py`（历史 Multi 对比）、`evaluator.py`（历史在线评测实现，接口已退役） |
 
 **证据层级**（不要在报告里混为一谈）：Fake SDK / 单元测试 < 录制回放 < 真实 Redis/Chroma < 真实模型 < 真实模型 HTTP E2E。
 

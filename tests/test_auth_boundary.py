@@ -9,8 +9,8 @@ from core.auth import Principal, get_auth_adapter, DemoAuthAdapter
 from agents.support_agent import SupportRuntime
 from agents.agent_orchestrator import Request as AgentRequest
 from agents.tools import build_business_tools, build_action_tools
-from tests.test_support_production import EmptyMemory
-from tests.test_topology_comparison import FakeClient
+from tests.support.fakes import EmptyMemory
+from tests.support.fakes import FakeClient
 
 
 @pytest.fixture
@@ -111,7 +111,7 @@ def test_n02_cross_customer_action_query_is_not_found(verified_api, monkeypatch)
     assert verified_api.post(f"/actions/{action.action_id}/resume", headers=headers, json={}).status_code == 404
 
 
-@pytest.mark.parametrize("path", ["/trace/tools", "/trace/tool/x", "/skills/reload", "/knowledge/add", "/knowledge/upload", "/eval/run"])
+@pytest.mark.parametrize("path", ["/trace/tools", "/trace/tool/x", "/skills/reload", "/knowledge/add", "/knowledge/upload"])
 def test_n02_customer_cannot_use_admin_routes(verified_api, path):
     method = "GET" if path.startswith("/trace") else "POST"
     response = verified_api.request(method, path, json={}, headers={"Authorization": "Bearer customer"})
@@ -168,7 +168,6 @@ def test_n02_demo_auth_is_explicit_and_loopback_only(monkeypatch, mode, env, bin
     ("POST", "/knowledge/upload", None),
     ("POST", "/skills/reload", None),
     ("GET", "/skills", None),
-    ("POST", "/eval/run", {}),
     ("GET", "/knowledge/stats", None),
     ("GET", "/monitor", None),
     ("GET", "/metrics", None),

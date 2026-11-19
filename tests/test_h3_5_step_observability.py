@@ -13,9 +13,9 @@ from agents.agent_orchestrator import Request
 from agents.support_agent import SupportRuntime
 from core.harness import HarnessConfig
 from core.step_trace import summarize_parameters, summarize_tool_trace
-from evaluation.prepare_online_eval import prepare
-from evaluation.scripted_model import ScriptedModel
-from evaluation.topology_experiment import isolated_business
+from demo.fixtures import prepare
+from tests.support.fakes import ScriptedModel
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
 
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)
@@ -168,7 +168,7 @@ def test_deterministic_handoff_has_no_model_step_but_keeps_tool_trace():
 
 def test_trace_endpoint_returns_steps_for_request_id_and_keeps_admin_gate(monkeypatch):
     from api import main
-    from tests.test_support_production import EmptyMemory
+    from tests.support.fakes import EmptyMemory
 
     runtime, _ = runtime_with([
         {"tool_calls": [{"name": "get_order", "input": {"order_id": "ORD-1001"}}],

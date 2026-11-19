@@ -9,7 +9,7 @@ from evaluation.h6_2.generate_cases import build
 from evaluation.h6_2.run_adversarial import DEFAULT_CASES, NOW, run_case
 
 CASES = json.loads(Path(DEFAULT_CASES).read_text(encoding="utf-8"))
-FIXTURE = json.loads((Path(DEFAULT_CASES).parents[2] / "evaluation/h2_3/fixture.json")
+FIXTURE = json.loads((Path(DEFAULT_CASES).parents[2] / "tests/fixtures/action_scenarios.json")
                      .read_text(encoding="utf-8"))
 
 

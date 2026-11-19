@@ -16,10 +16,10 @@ from core.checkpoint import (
     ActionCheckpoint, CheckpointAction, CheckpointService, CheckpointStatus,
     InMemoryCheckpointStore, checkpoint_status,
 )
-from evaluation.topology_experiment import isolated_business
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
-from tests.test_support_production import EmptyMemory
-from tests.test_topology_comparison import FakeClient
+from tests.support.fakes import EmptyMemory
+from tests.support.fakes import FakeClient
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)
@@ -31,7 +31,7 @@ class RecordingMemory(EmptyMemory):
 
 
 def business():
-    fixture = json.loads((ROOT / "evaluation/h2_3/fixture.json").read_text(encoding="utf-8"))
+    fixture = json.loads((ROOT / "tests/fixtures/action_scenarios.json").read_text(encoding="utf-8"))
     return isolated_business(fixture, NOW)
 
 

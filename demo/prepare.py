@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from evaluation.prepare_online_eval import prepare
+from demo.fixtures import prepare
 
 
 def main():

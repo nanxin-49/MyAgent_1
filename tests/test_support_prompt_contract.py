@@ -6,7 +6,7 @@ the real-model H1-1 E2E is the behavioural evidence.
 from agents.agent_orchestrator import Request
 from agents.support_agent import SupportRuntime
 from tests.auth_helpers import customer
-from tests.test_topology_comparison import FakeClient
+from tests.support.fakes import FakeClient
 
 
 def _prompt(message="退款"):

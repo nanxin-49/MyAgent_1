@@ -49,7 +49,7 @@ def test_actual_revision_chunk_and_no_context_split():
 def test_legacy_upgrade_uses_explicit_ids_and_removes_old_rows():
     from mcp.default_knowledge_publication import assert_owned
     kb = knowledge_base()
-    legacy = json.loads((ROOT / 'evaluation/reports/hardening/A05/b0-calibrated-20261013/default_snapshot_formal.json').read_text(encoding='utf-8'))
+    legacy = json.loads((ROOT / 'tests/fixtures/legacy_knowledge_snapshot.json').read_text(encoding='utf-8'))
     kb._collection.rows.update({key: tuple(row) for key, row in legacy.items()})
     with pytest.raises(RuntimeError, match='legacy knowledge'):
         kb.search('新业务库升级前可检索性检查', 5)

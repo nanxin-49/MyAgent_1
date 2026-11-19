@@ -115,7 +115,7 @@ def test_runtime_traces_carry_a_timestamp_for_the_list_view():
 
     from agents.agent_orchestrator import Request
     from agents.support_agent import SupportRuntime
-    from evaluation.scripted_model import ScriptedModel
+    from tests.support.fakes import ScriptedModel
     from tests.auth_helpers import customer
 
     runtime = SupportRuntime("t", "t", client=ScriptedModel([{"text": "您好。"}]))

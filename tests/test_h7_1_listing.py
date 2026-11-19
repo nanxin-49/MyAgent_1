@@ -20,8 +20,8 @@ from actions.store import InMemoryActionStore
 from api import main
 from core.auth import Principal
 from core.handoff import HandoffService
-from evaluation.prepare_online_eval import prepare
-from evaluation.topology_experiment import isolated_business
+from demo.fixtures import prepare
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
 
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)
@@ -35,7 +35,7 @@ def http(token):
 def business(monkeypatch):
     """Two pending refunds for two customers, plus one hand-off record."""
     fixture = json.loads((Path(__file__).resolve().parents[1]
-                          / "evaluation/h2_3/fixture.json").read_text(encoding="utf-8"))
+                          / "tests/fixtures/action_scenarios.json").read_text(encoding="utf-8"))
     tools, service, _ = isolated_business(fixture, NOW)
     service.request_refund(order_id="ORD-H23-APPROVAL-1", user_id="customer-1",
                            request_id="req-c1", amount=800, principal=customer("customer-1"))

@@ -11,9 +11,9 @@ from pathlib import Path
 
 from agents.agent_orchestrator import Request
 from agents.support_agent import SupportRuntime
-from evaluation.prepare_online_eval import prepare
-from evaluation.scripted_model import ScriptedModel
-from evaluation.topology_experiment import isolated_business
+from demo.fixtures import prepare
+from tests.support.fakes import ScriptedModel
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +21,7 @@ NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)
 
 
 def h23_fixture():
-    return json.loads((ROOT / "evaluation/h2_3/fixture.json").read_text(encoding="utf-8"))
+    return json.loads((ROOT / "tests/fixtures/action_scenarios.json").read_text(encoding="utf-8"))
 
 
 def runtime_with(script, fixture_data=None):

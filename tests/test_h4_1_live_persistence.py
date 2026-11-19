@@ -19,10 +19,10 @@ from actions import ActionService, InMemoryBusinessActionBackend, RedisActionSto
 from agents.support_agent import SupportResult
 from api import main
 from core.checkpoint import CheckpointService
-from evaluation.topology_experiment import isolated_business
+from tests.support.business import isolated_business
 from providers.mock_backend import InMemoryBusinessBackend
 from tests.auth_helpers import customer
-from tests.test_support_production import EmptyMemory
+from tests.support.fakes import EmptyMemory
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)
@@ -44,7 +44,7 @@ def _redis_url() -> str:
 
 
 def _fixture():
-    return json.loads((ROOT / "evaluation/h2_3/fixture.json").read_text(encoding="utf-8"))
+    return json.loads((ROOT / "tests/fixtures/action_scenarios.json").read_text(encoding="utf-8"))
 
 
 def _service(store):
@@ -81,7 +81,7 @@ def test_real_process_restart_reads_pending_action_and_checkpoint(tmp_path):
         "H41_REDIS_URL": url,
         "H41_APREFIX": action_prefix,
         "H41_CPREFIX": checkpoint_prefix,
-        "H41_FIXTURE": str(ROOT / "evaluation/h2_3/fixture.json"),
+        "H41_FIXTURE": str(ROOT / "tests/fixtures/action_scenarios.json"),
         "H41_OUT": str(first_out),
     }
     first = """

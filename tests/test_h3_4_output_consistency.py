@@ -11,9 +11,9 @@ from agents.support_agent import SupportRuntime
 from core.harness import HarnessConfig
 from core.output_consistency import (cancel_completion_claim, evaluate_action_claims,
                                      refund_arrival_claim, refund_completion_claim)
-from evaluation.prepare_online_eval import prepare
-from evaluation.scripted_model import ScriptedModel
-from evaluation.topology_experiment import isolated_business
+from demo.fixtures import prepare
+from tests.support.fakes import ScriptedModel
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,7 +120,7 @@ def _run(runtime, message):
 
 
 def _h23_fixture():
-    return json.loads((ROOT / "evaluation/h2_3/fixture.json").read_text(encoding="utf-8"))
+    return json.loads((ROOT / "tests/fixtures/action_scenarios.json").read_text(encoding="utf-8"))
 
 
 def test_handoff_claim_without_receipt_is_rewritten_and_recorded():

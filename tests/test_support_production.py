@@ -13,28 +13,13 @@ from api import main
 from agents.agent_orchestrator import Request
 from agents.support_agent import SupportRuntime
 from agents.tools import build_shared_rag_tools
-from evaluation.topology_experiment import SingleSupportAgent as ExperimentalAgent
-from tests.test_topology_comparison import CATALOG, NOW, FakeClient
-from evaluation.prepare_online_eval import prepare
-from evaluation.topology_experiment import isolated_business
-from evaluation import run_baseline
+from tests.support.business import CATALOG, NOW
+from tests.support.fakes import FakeClient
+from demo.fixtures import prepare
+from tests.support.business import isolated_business
 
 
-class EmptyMemory:
-    def __init__(self, **kwargs):
-        self.writes = []
-
-    async def get_context(self, *args, **kwargs):
-        return SimpleNamespace(recent_messages=[], to_prompt_text=lambda: "")
-
-    async def add_message(self, *args):
-        self.writes.append(args)
-
-    async def update_profile(self, *args):
-        pass
-
-    async def close(self):
-        pass
+from tests.support.fakes import EmptyMemory
 
 
 @pytest.mark.parametrize("case", CATALOG, ids=lambda c: c["id"])
@@ -94,6 +79,8 @@ def test_chat_uses_support_and_guarded_shared_tools(monkeypatch, case):
 
 
 def test_production_preserves_accepted_single_with_structured_handoff_extension():
+    from evaluation.topology_experiment import SingleSupportAgent as ExperimentalAgent
+
     tools, _, _ = isolated_business(prepare(NOW)[0], NOW)
     runtime = SupportRuntime("test", "test", client=FakeClient("unused", {}))
     runtime.set_shared_tools(tools)
@@ -126,6 +113,8 @@ def test_support_dangerous_schema_cannot_skip_policy_and_idempotency():
 
 
 def test_historical_baseline_consumer_treats_single_routing_as_unobserved(monkeypatch):
+    from evaluation import run_baseline
+
     chat = {"request_id": "single-test", "topology": "single", "agent_type": "support",
             "agent_types": ["support"], "intent": None, "primary_agent": None,
             "supporting_agents": None, "routing_reason": None, "routing_confidence": None,

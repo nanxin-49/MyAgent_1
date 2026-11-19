@@ -60,7 +60,6 @@ _orchestrator = None
 _memory       = None
 _tool_manager = None
 _monitor      = None
-_evaluator    = None
 _skill_manager = None
 _action_service = None
 _checkpoint_service = None
@@ -107,7 +106,7 @@ def _anthropic_cfg() -> Dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _orchestrator, _memory, _tool_manager, _monitor, _evaluator, _skill_manager, _action_service
+    global _orchestrator, _memory, _tool_manager, _monitor, _skill_manager, _action_service
     global _checkpoint_service, _action_store, _checkpoint_store, _intent_label_store
 
     print(BANNER, flush=True)
@@ -118,9 +117,6 @@ async def lifespan(app: FastAPI):
     from actions import (ActionService, InMemoryBusinessActionBackend,
                          RedisActionStore, RedisCheckpointStore)
     from core.checkpoint import CheckpointService
-    from core.intent_recognizer import IntentRecognizer
-    from evaluation.evaluator import EndToEndEvaluator
-    from evaluation.runtime import EvaluationRuntimeFactory, EVALUATION_PRINCIPAL
     from mcp.knowledge_base import KnowledgeBase
     from mcp.tool_manager import MCPToolManager, Tool
     from core.tool_contract import RetryPolicy
@@ -131,13 +127,6 @@ async def lifespan(app: FastAPI):
 
     cfg = _anthropic_cfg()
     logger.info(f"模型: {cfg['model']}  base_url: {cfg.get('base_url', '(官方)')}")
-
-    # 可选意图诊断，仅用于显式请求的评测，不参与 /chat dispatch。
-    recognizer = IntentRecognizer(
-        api_key=cfg["api_key"],
-        base_url=cfg.get("base_url"),
-        model=cfg["model"],
-    )
 
     # Skills：启动时从目录加载业务能力说明，并在 Agent 调用 LLM 时动态注入。
     skills_dir = compat_env("CARTCARE_SKILLS_DIR", "ECHOMIND_SKILLS_DIR",
@@ -264,23 +253,6 @@ async def lifespan(app: FastAPI):
         prometheus_port=prom_port,
     )
     await _monitor.start()
-
-    # 评测器
-    _evaluator = EndToEndEvaluator(
-        orchestrator=None,
-        recognizer=recognizer,
-        api_key=cfg["api_key"],
-        base_url=cfg.get("base_url"),
-        model=cfg["model"],
-        baseline_path=os.getenv("EVAL_BASELINE_PATH", "/app/data/eval/baseline.json"),
-        runtime_factory=EvaluationRuntimeFactory(
-            fixture_data=business_data, cfg=cfg, knowledge_tool=knowledge_tool,
-            skills_dir=skills_dir,
-            max_prompt_chars=int(compat_env(
-                "CARTCARE_SKILLS_MAX_PROMPT_CHARS", "ECHOMIND_SKILLS_MAX_PROMPT_CHARS", "5000")),
-        ),
-        evaluation_principal=EVALUATION_PRINCIPAL,
-    )
 
     logger.info("CartCare 已就绪")
     yield
@@ -1276,27 +1248,6 @@ class BatchDocInput(BaseModel):
     documents: List[DocInput]
 
 
-class EvalIntentInput(BaseModel):
-    """意图识别评测用例。"""
-    message: str
-    expected_intent: str
-    context: Optional[Dict[str, Any]] = None
-
-
-class EvalDialogInput(BaseModel):
-    """对话质量评测用例。question 单轮，turns 多轮。"""
-    question: Optional[str] = None
-    turns: Optional[List[str]] = None
-    user_id: Optional[str] = None
-    conv_id: Optional[str] = None
-
-
-class EvalRunInput(BaseModel):
-    """评测请求。为空时使用内置默认用例。"""
-    intent_cases: Optional[List[EvalIntentInput]] = None
-    dialog_cases: Optional[List[EvalDialogInput]] = None
-
-
 @app.post("/knowledge/add", tags=["知识库"], dependencies=[Depends(require_admin)])
 async def add_knowledge(body: BatchDocInput):
     """
@@ -1399,62 +1350,6 @@ async def knowledge_stats():
         raise HTTPException(503, "知识库未初始化")
     kb = tool.handler.__self__
     return {"total_chunks": await kb.doc_count_async()}
-
-
-@app.post("/eval/run", dependencies=[Depends(require_admin)])
-async def run_eval(body: Optional[EvalRunInput] = None):
-    """运行内置评测用例，返回评测报告。"""
-    if _evaluator is None:
-        raise HTTPException(503, "服务未就绪")
-    from evaluation.evaluator import DEFAULT_DIALOG_CASES, DEFAULT_INTENT_CASES, IntentTestCase
-
-    if body and body.intent_cases is not None:
-        intent_cases = [
-            IntentTestCase(
-                message=c.message,
-                expected_intent=c.expected_intent,
-                context=c.context,
-            )
-            for c in body.intent_cases
-        ]
-    else:
-        intent_cases = []
-
-    if body and body.dialog_cases is not None:
-        dialog_cases = [
-            c.model_dump(exclude_none=True)
-            for c in body.dialog_cases
-        ]
-    else:
-        dialog_cases = DEFAULT_DIALOG_CASES
-
-    from evaluation.runtime import EVALUATION_PRINCIPAL
-    if any(case.get("user_id") not in (None, "", EVALUATION_PRINCIPAL.customer_id)
-           for case in dialog_cases):
-        raise HTTPException(422, "评测只允许配置的模拟 fixture 身份 customer-1")
-
-    report = await _evaluator.run(
-        intent_cases=intent_cases,
-        dialog_cases=dialog_cases,
-    )
-    return {
-        "pass_rate":       report.pass_rate,
-        "total":           report.total,
-        "passed":          report.passed,
-        "avg_scores":      report.avg_scores,
-        "regressions":     report.regressions,
-        "recommendations": report.recommendations,
-        "results": [
-            {
-                "test_id": r.test_id,
-                "passed": r.passed,
-                "scores": r.scores,
-                "detail": r.detail,
-                "metadata": r.metadata,
-            }
-            for r in report.results
-        ],
-    }
 
 
 # ── 交互式 CLI ────────────────────────────────────────────────────────────────

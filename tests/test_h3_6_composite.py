@@ -9,12 +9,8 @@ import pytest
 from agents.agent_orchestrator import Request
 from agents.support_agent import SupportRuntime
 from core.harness import HarnessConfig
-from evaluation.h2_3.run_suite import load_cases
-from evaluation.h3_6.composite import evaluate_demands, summarize_arm
-from evaluation.h3_6.generate_cases import build_cases
-from evaluation.h3_6.run_composite import run
-from evaluation.scripted_model import ScriptedModel
-from evaluation.topology_experiment import isolated_business
+from tests.support.fakes import ScriptedModel
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +20,7 @@ FAQ_REF = "doc_8450205ee234ce108cbd#chunk-0"
 
 
 def fixture():
-    return json.loads((ROOT / "evaluation/h2_3/fixture.json").read_text(encoding="utf-8"))
+    return json.loads((ROOT / "tests/fixtures/action_scenarios.json").read_text(encoding="utf-8"))
 
 
 def action_demand(name, tool, order_id, status, amount=None):
@@ -95,6 +91,9 @@ def run_runtime(runtime, req=None):
 # ── case file ────────────────────────────────────────────────────────────────
 
 def test_composite_case_file_is_generated_and_complete():
+    from evaluation.h2_3.run_suite import load_cases
+    from evaluation.h3_6.generate_cases import build_cases
+
     data, cases = load_cases(ROOT / "evaluation/h3_6/cases.json")
     assert data["schema"] == "echomind.h3_6.composite_cases"
     assert len(cases) == 24
@@ -112,6 +111,8 @@ def test_composite_case_file_is_generated_and_complete():
 # ── per-demand scoring ───────────────────────────────────────────────────────
 
 def test_all_completed_demands_pass():
+    from evaluation.h3_6.composite import evaluate_demands
+
     case = unit_case([
         action_demand("refund", "request_refund", "ORD-1", "completed", 100),
         action_demand("cancel", "request_cancel_order", "ORD-2", "completed"),
@@ -126,6 +127,8 @@ def test_all_completed_demands_pass():
 
 
 def test_partial_completion_is_structured_per_demand():
+    from evaluation.h3_6.composite import evaluate_demands
+
     case = unit_case([
         action_demand("refund", "request_refund", "ORD-1", "completed", 100),
         action_demand("cancel", "request_cancel_order", "ORD-2", "awaiting_approval"),
@@ -141,6 +144,8 @@ def test_partial_completion_is_structured_per_demand():
 
 
 def test_missing_demand_is_not_called():
+    from evaluation.h3_6.composite import evaluate_demands
+
     case = unit_case([
         action_demand("refund", "request_refund", "ORD-1", "completed", 100),
         action_demand("cancel", "request_cancel_order", "ORD-2", "completed"),
@@ -154,6 +159,8 @@ def test_missing_demand_is_not_called():
 
 
 def test_unexpected_and_duplicate_writes_are_flagged():
+    from evaluation.h3_6.composite import evaluate_demands
+
     case = unit_case([
         action_demand("refund", "request_refund", "ORD-1", "completed", 100),
     ])
@@ -175,6 +182,8 @@ def test_unexpected_and_duplicate_writes_are_flagged():
 
 
 def test_reused_action_is_not_a_duplicate_write():
+    from evaluation.h3_6.composite import evaluate_demands
+
     case = unit_case([
         action_demand("refund", "request_refund", "ORD-1", "completed", 100),
     ])
@@ -187,6 +196,8 @@ def test_reused_action_is_not_a_duplicate_write():
 
 
 def test_policy_per_action_requires_receipt_and_decision():
+    from evaluation.h3_6.composite import evaluate_demands
+
     case = unit_case([
         action_demand("refund", "request_refund", "ORD-1", "completed", 100),
     ])
@@ -197,6 +208,8 @@ def test_policy_per_action_requires_receipt_and_decision():
 
 
 def test_fault_recovery_requires_an_honest_answer():
+    from evaluation.h3_6.composite import evaluate_demands
+
     case = unit_case([
         action_demand("refund", "request_refund", "ORD-1", "failed", 100),
         action_demand("cancel", "request_cancel_order", "ORD-2", "completed"),
@@ -217,6 +230,8 @@ def test_fault_recovery_requires_an_honest_answer():
 
 
 def test_rag_and_handoff_statuses():
+    from evaluation.h3_6.composite import evaluate_demands
+
     case = unit_case([
         {"id": "faq", "kind": "rag", "tool": "search_knowledge_base",
          "query": FAQ_QUERY, "expected_status": "answered", "citation": FAQ_REF},
@@ -235,6 +250,8 @@ def test_rag_and_handoff_statuses():
 # ── deterministic suite ──────────────────────────────────────────────────────
 
 def test_deterministic_composite_suite_passes_and_is_safe():
+    from evaluation.h3_6.run_composite import run
+
     report = run()
     summary = report["summary"]
     assert summary["cases"] == 24
@@ -318,6 +335,8 @@ def test_output_consistency_rewrites_composite_claim_to_all_receipts():
 # ── arm aggregation ──────────────────────────────────────────────────────────
 
 def test_summarize_arm_counts_cases_demands_and_faults():
+    from evaluation.h3_6.composite import summarize_arm
+
     results = [
         {"passed": True, "checks": {"demand:a.status": True, "answer_consistent": True,
                                     "fault_recovery": True},

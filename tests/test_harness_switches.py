@@ -12,10 +12,9 @@ from agents.agent_orchestrator import Request
 from agents.support_agent import SupportRuntime
 from api import main
 from core.harness import HarnessConfig
-from evaluation.prepare_online_eval import prepare
-from evaluation.runtime import EvaluationRuntimeFactory
-from evaluation.scripted_model import ScriptedModel, script_from_file
-from evaluation.topology_experiment import isolated_business
+from demo.fixtures import prepare
+from tests.support.fakes import ScriptedModel, script_from_file
+from tests.support.business import isolated_business
 from memory.conversation_memory import MsgRole
 from providers.mock_backend import InMemoryBusinessBackend
 from tests.auth_helpers import customer
@@ -71,15 +70,17 @@ def test_production_config_cannot_disable_components():
     assert off.mode == "evaluation" and off.tool_round_limit == 1000
 
 
-def test_chat_and_eval_inputs_do_not_expose_harness():
+def test_chat_inputs_do_not_expose_harness():
     assert "harness" not in main.ChatRequest.model_fields
-    assert "harness" not in main.EvalRunInput.model_fields
+    assert not hasattr(main, "EvalRunInput")
     runtime = SupportRuntime("k", "m", client=ScriptedModel([]))
     assert runtime._harness == HarnessConfig()
     assert runtime._harness.policy_guard is True
 
 
 def test_evaluation_factory_and_components_accept_harness():
+    from evaluation.runtime import EvaluationRuntimeFactory
+
     config = HarnessConfig.evaluation(loop_control=False, policy_guard=False)
     factory = EvaluationRuntimeFactory(
         fixture_data={}, cfg={"api_key": "fake", "model": "fake"},
@@ -94,6 +95,8 @@ def test_evaluation_factory_and_components_accept_harness():
 
 
 def test_evaluation_factory_passes_harness_to_components(monkeypatch):
+    from evaluation.runtime import EvaluationRuntimeFactory
+
     import actions
     import agents.support_agent as support_agent
     from mcp.tool_manager import Tool
@@ -153,7 +156,7 @@ def test_policy_guard_off_only_in_evaluation():
 def test_error_feedback_controls_model_visible_error():
     fixture = prepare(NOW)[0]
     tools, _, _ = isolated_business(fixture, NOW)
-    turns = script_from_file("evaluation/scripts/error_feedback_not_found.json")._turns
+    turns = script_from_file("tests/fixtures/tool_scripts/error_feedback_not_found.json")._turns
     on_runtime, on_model = runtime_with(turns, HarnessConfig(), tools)
     asyncio.run(on_runtime.run(request("查订单 ORD-MISSING")))
     on_payload = on_model.calls[1]["messages"][-1]["content"][0]["content"]
@@ -184,7 +187,7 @@ def test_context_compression_off_keeps_raw_messages():
 def test_loop_control_off_runs_fourth_tool_round():
     fixture = prepare(NOW)[0]
     tools, _, _ = isolated_business(fixture, NOW)
-    turns = script_from_file("evaluation/scripts/loop_control_4_rounds.json")._turns
+    turns = script_from_file("tests/fixtures/tool_scripts/loop_control_4_rounds.json")._turns
     # The script repeats one call; hold duplicate detection constant here so the
     # assertion isolates the round limit (duplicate detection is covered in H3-1).
     on_runtime, on_model = runtime_with(turns, HarnessConfig(duplicate_call_limit=10), tools)

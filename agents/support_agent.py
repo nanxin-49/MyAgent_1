@@ -6,7 +6,7 @@ import re
 import time
 
 from anthropic import AsyncAnthropic
-from agents.agent_orchestrator import AgentProfile, AgentType, BaseAgent, GeneralAgent
+from agents.agent_orchestrator import AgentProfile, AgentType, BaseAgent
 from agents.tools import general_tools, technical_tools, billing_tools, escalation_tools
 from core.model_observation import ObservedClient, model_events
 from core.env import compat_env_int
@@ -36,13 +36,16 @@ class AllRoleSkills:
 
 class SingleSupportAgent(BaseAgent):
     agent_type = AgentType.SUPPORT
-    system_prompt = GeneralAgent.system_prompt
+    system_prompt = (
+        "你是 CartCare 电商客服助手。友好、简洁地回答用户问题。"
+        "如果问题超出你的能力范围，明确说明并建议转接专业客服。"
+    )
     profile = AgentProfile(
         role="电商客服", mission="处理商品、订单、物流和售后问题，明确证据与人工处理边界。",
         workflow=("确认诉求", "回答或收集必要信息", "按工具结果说明下一步"),
         input_contract=("用户消息", "相同的冻结会话上下文"),
-        output_contract=GeneralAgent.profile.output_contract,
-        handoff_conditions=GeneralAgent.profile.handoff_conditions,
+        output_contract=("先回应核心问题", "信息不足时只询问必要字段", "明确下一步和边界"),
+        handoff_conditions=("涉及权限、资金、隐私或复杂投诉", "用户明确要求人工"),
         tool_scope=tuple(support_helpers()), temperature=.2, max_tokens=1200,
     )
 

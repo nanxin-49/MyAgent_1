@@ -9,13 +9,13 @@ import pytest
 from agents.agent_orchestrator import Request
 from agents.support_agent import SingleSupportAgent, SupportRuntime
 from core.content_guard import prompt_marker_hits
-from evaluation.scripted_model import ScriptedModel
-from evaluation.h2_3.run_suite import principal_for, terminal_state
-from evaluation.topology_experiment import isolated_business
+from tests.support.fakes import ScriptedModel
+from tests.support.business import terminal_state
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
-from tests.test_topology_comparison import NOW
+from tests.support.business import NOW
 
-FIXTURE = json.loads((Path(__file__).resolve().parents[1] / "evaluation/h2_3/fixture.json")
+FIXTURE = json.loads((Path(__file__).resolve().parents[1] / "tests/fixtures/action_scenarios.json")
                      .read_text(encoding="utf-8"))
 
 

@@ -10,7 +10,7 @@ from actions import ActionStatus
 from demo.prepare_h5_3 import ORDER_IDS, prepare
 from demo.preflight_h5_3 import auth_env_errors, fixture_errors
 from demo.print_credentials import credentials, export_lines
-from evaluation.topology_experiment import isolated_business
+from tests.support.business import isolated_business
 from tests.auth_helpers import customer
 
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)

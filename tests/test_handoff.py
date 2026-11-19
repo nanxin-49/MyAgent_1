@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from api import main
 from agents.support_agent import SupportRuntime
-from tests.test_support_production import EmptyMemory
-from tests.test_topology_comparison import FakeClient
+from tests.support.fakes import EmptyMemory
+from tests.support.fakes import FakeClient
 
 pytestmark = pytest.mark.usefixtures("authenticated_http")
 

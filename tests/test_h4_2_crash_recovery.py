@@ -26,7 +26,7 @@ from tests.auth_helpers import customer, reviewer
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)
-FIXTURE = ROOT / "evaluation/h2_3/fixture.json"
+FIXTURE = ROOT / "tests/fixtures/action_scenarios.json"
 APPROVAL_ORDER = "ORD-H23-APPROVAL-1"
 
 

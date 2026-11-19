@@ -281,10 +281,10 @@ test('streaming turn renders progress lines, then the final answer and trace', a
 });
 
 test('parser reassembles frames recorded from a real model run', () => {
-  const file = path.join(__dirname, '../evaluation/reports/H6-4/live-stream.json');
-  // Committed evidence: fail loudly instead of silently skipping if it disappears.
-  assert.ok(fs.existsSync(file), 'missing committed stream evidence: ' + file);
-  const recorded = JSON.parse(fs.readFileSync(file, 'utf8')).turns[0].frames;
+  const file = path.join(__dirname, 'fixtures/stream_events.json');
+  // Self-contained contract fixture extracted from the recorded stream.
+  assert.ok(fs.existsSync(file), 'missing stream regression fixture: ' + file);
+  const recorded = JSON.parse(fs.readFileSync(file, 'utf8'));
   const sse = recorded.map(f => `event: ${f.event}\ndata: ${JSON.stringify(f.data)}\n\n`).join('');
   const b = browser();
   let buffer = "";

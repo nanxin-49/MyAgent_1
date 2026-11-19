@@ -10,11 +10,11 @@ from api import main
 from agents.support_agent import SupportRuntime
 from agents.agent_orchestrator import Request
 from agents.tools import build_shared_rag_tools
-from tests.test_support_production import EmptyMemory
-from tests.test_topology_comparison import FakeClient
-from tests.test_topology_comparison import NOW
-from evaluation.prepare_online_eval import prepare
-from evaluation.topology_experiment import isolated_business
+from tests.support.fakes import EmptyMemory
+from tests.support.fakes import FakeClient
+from tests.support.business import NOW
+from demo.fixtures import prepare
+from tests.support.business import isolated_business
 
 
 def test_demo_static_smoke():

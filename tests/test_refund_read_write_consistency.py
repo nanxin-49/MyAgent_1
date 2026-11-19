@@ -20,8 +20,8 @@ from providers.errors import UnauthorizedError
 from providers.models import OrderStatus
 from tests.auth_helpers import customer, reviewer
 from tests.test_action_service import make_service, NOW
-from tests.test_support_production import EmptyMemory
-from tests.test_topology_comparison import FakeClient
+from tests.support.fakes import EmptyMemory
+from tests.support.fakes import FakeClient
 
 pytestmark = pytest.mark.usefixtures("authenticated_http")
 
@@ -211,14 +211,13 @@ def test_reader_cannot_observe_mid_commit_refund_and_order_pair():
 
 
 def test_real_lifespan_refund_approval_and_http_query(monkeypatch, tmp_path):
-    """Execute production lifespan; replace only SDK/Memory/RAG/monitor/eval boundaries."""
+    """Execute production lifespan; replace only SDK/Memory/RAG/monitor boundaries."""
     from tests.test_action_service import raw_data
     from agents import support_agent
     from memory import conversation_memory
     from mcp import knowledge_base, tool_manager
     from core import intent_recognizer
     from monitor import performance_monitor
-    from evaluation import evaluator
     import actions
     from actions import InMemoryActionStore
     from core.checkpoint import InMemoryCheckpointStore
@@ -227,7 +226,7 @@ def test_real_lifespan_refund_approval_and_http_query(monkeypatch, tmp_path):
     fixture.write_text(json.dumps(raw_data(refunds=False, total="800")), encoding="utf-8")
     monkeypatch.setenv("CARTCARE_BUSINESS_FIXTURE", str(fixture))
     monkeypatch.setattr(main, "_anthropic_cfg", lambda: {"api_key": "fake", "model": "fake"})
-    for name in ("_orchestrator", "_memory", "_tool_manager", "_action_service", "_monitor", "_evaluator", "_skill_manager"):
+    for name in ("_orchestrator", "_memory", "_tool_manager", "_action_service", "_monitor", "_skill_manager"):
         monkeypatch.setattr(main, name, None)
     class SDK(FakeClient):
         async def close(self):
@@ -251,7 +250,6 @@ def test_real_lifespan_refund_approval_and_http_query(monkeypatch, tmp_path):
     monkeypatch.setattr(knowledge_base, "KnowledgeBase", KB)
     monkeypatch.setattr(tool_manager, "MCPToolManager", Manager)
     monkeypatch.setattr(performance_monitor, "PerformanceMonitor", Monitor)
-    monkeypatch.setattr(evaluator, "EndToEndEvaluator", lambda **kwargs: SimpleNamespace())
     monkeypatch.setattr(actions, "RedisActionStore", lambda *args, **kwargs: InMemoryActionStore())
     monkeypatch.setattr(actions, "RedisCheckpointStore",
                         lambda *args, **kwargs: InMemoryCheckpointStore())

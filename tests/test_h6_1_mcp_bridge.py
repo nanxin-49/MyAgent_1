@@ -11,9 +11,9 @@ pytestmark = pytest.mark.usefixtures("authenticated_http")
 from fastapi.testclient import TestClient
 
 from api import main
-from evaluation.topology_experiment import isolated_business
+from tests.support.business import isolated_business
 from tests.auth_helpers import install_http_auth
-from tests.test_topology_comparison import NOW
+from tests.support.business import NOW
 
 
 class FakeOrchestrator:
@@ -33,7 +33,7 @@ class FakeOrchestrator:
 @pytest.fixture()
 def bridge(monkeypatch):
     fixture, _, _ = None, None, None
-    from evaluation.prepare_online_eval import prepare
+    from demo.fixtures import prepare
     fixture, _ = prepare(NOW)
     tools, service, backend = isolated_business(fixture, NOW)
     from agents.tools import build_handoff_tools
