@@ -90,22 +90,19 @@ uv run python -m cartcare_mcp.server     # stdio，由客户端拉起
 
 > 凭据只放在客户端配置或服务端环境里，不要写进仓库；本仓库的演示令牌是一次性的。
 
-## 验证与历史记录
+## 验证
 
-当前可用 `uv run python -m cartcare_mcp.smoke --out ../data/mcp-smoke.json` 将新结果写入运行数据目录。该操作会提交模拟退款并执行审批，只应在隔离的 Demo 实例中运行。
+在网关独立目录运行 `uv sync --locked --python 3.12`；先按 [测试说明](testing.md) 验证导入和工具表。该检查不连接 API、不执行动作。
 
-下表是历史 SDK stdio 客户端的验证记录，本次整理未重新运行：
+隔离 API 启动并配置网关 customer+admin 及 reviewer 凭据后，可运行：
 
-| 检查 | 结果 |
-| --- | --- |
-| 列出 9 个工具（6 读 + 3 写） | 通过 |
-| `get_order` 返回本人订单 | 通过 |
-| 他人订单被拒（`not_found`） | 通过 |
-| `request_refund`(800) 返回 `awaiting_approval`、`require_approval` | 通过 |
-| 审批前执行 0 次 | 通过 |
-| reviewer 批准后 `completed` | 通过 |
+```bash
+uv run python -m cartcare_mcp.smoke --read-order <本人订单号> --other-order <他人订单号> --approval-order <需审批订单号> --out ../data/mcp-smoke.json
+```
 
-原始证据位于独立快照内的 `evaluation/reports/H6-1/mcp-smoke.json`，定位方式见 [历史归档](evaluation.md)。**没有调用模型**。
+先在隔离模拟 fixture 中准备确实存在的本人订单、他人订单，以及在窗口内需要 800 元审批的订单；他人订单不能用不存在的 ID 替代。工具不再硬编码历史 H2-3 订单号。
+
+smoke 使用官方 SDK stdio 客户端，经 HTTP 检查工具表、订单归属、退款暂停审批与审批后执行；会改变模拟业务 state，只应针对隔离实例。生成的新结果不覆盖 [历史归档](evaluation.md)，也不等于真实 Claude Desktop/Cursor 人工验收。
 
 ## 限制
 

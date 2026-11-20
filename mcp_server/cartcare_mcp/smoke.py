@@ -18,11 +18,6 @@ import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-APPROVAL_ORDER = "ORD-H23-APPROVAL-1"
-OTHER_ORDER = "ORD-H23-OTHER-1"
-READ_ORDER = "ORD-H23-ALLOW-1"
-
-
 def _payload(result) -> dict:
     for block in getattr(result, "content", []) or []:
         text = getattr(block, "text", None)
@@ -34,7 +29,8 @@ def _payload(result) -> dict:
     return {}
 
 
-async def run(base_url: str, token: str, reviewer: str) -> dict:
+async def run(base_url: str, token: str, reviewer: str, *, read_order: str,
+              other_order: str, approval_order: str) -> dict:
     env = {**os.environ, "CARTCARE_API_BASE": base_url, "CARTCARE_MCP_TOKEN": token}
     params = StdioServerParameters(command=sys.executable, args=["-m", "cartcare_mcp.server"],
                                   env=env)
@@ -56,25 +52,25 @@ async def run(base_url: str, token: str, reviewer: str) -> dict:
             }
 
             read_result = _payload(await session.call_tool("get_order",
-                                                          {"order_id": READ_ORDER}))
-            evidence["read_call"] = {"tool": "get_order", "order_id": READ_ORDER,
+                                                          {"order_id": read_order}))
+            evidence["read_call"] = {"tool": "get_order", "order_id": read_order,
                                      "success": read_result.get("success"),
                                      "data": read_result.get("result", {}).get("data")}
             evidence["checks"]["read_tool_returns_order"] = bool(
                 read_result.get("success") and
-                (read_result.get("result", {}).get("data") or {}).get("order_id") == READ_ORDER)
+                (read_result.get("result", {}).get("data") or {}).get("order_id") == read_order)
 
-            denied = _payload(await session.call_tool("get_order", {"order_id": OTHER_ORDER}))
-            evidence["ownership_call"] = {"tool": "get_order", "order_id": OTHER_ORDER,
+            denied = _payload(await session.call_tool("get_order", {"order_id": other_order}))
+            evidence["ownership_call"] = {"tool": "get_order", "order_id": other_order,
                                           "success": denied.get("success"),
                                           "error_code": denied.get("error_code")}
             evidence["checks"]["ownership_denied"] = (denied.get("success") is False and
                                                       denied.get("error_code") == "not_found")
 
             write = _payload(await session.call_tool(
-                "request_refund", {"order_id": APPROVAL_ORDER, "amount": 800}))
+                "request_refund", {"order_id": approval_order, "amount": 800}))
             action = write.get("result", {})
-            evidence["write_call"] = {"tool": "request_refund", "order_id": APPROVAL_ORDER,
+            evidence["write_call"] = {"tool": "request_refund", "order_id": approval_order,
                                       "amount": 800, "success": write.get("success"),
                                       "status": action.get("status"),
                                       "action_id": action.get("action_id"),
@@ -107,11 +103,16 @@ def main(argv=None) -> int:
     parser.add_argument("--base-url", default=os.getenv("CARTCARE_API_BASE", "http://127.0.0.1:8010"))
     parser.add_argument("--token", default=os.getenv("CARTCARE_MCP_TOKEN", ""))
     parser.add_argument("--reviewer-token", default=os.getenv("CARTCARE_REVIEWER_TOKEN", ""))
+    parser.add_argument("--read-order", required=True, help="Existing order owned by the gateway customer")
+    parser.add_argument("--other-order", required=True, help="Existing order owned by a different customer")
+    parser.add_argument("--approval-order", required=True, help="Fresh eligible 800 CNY order requiring approval")
     parser.add_argument("--out", default="")
     args = parser.parse_args(argv)
     if not args.token or not args.reviewer_token:
         raise SystemExit("CARTCARE_MCP_TOKEN and CARTCARE_REVIEWER_TOKEN are required")
-    evidence = asyncio.run(run(args.base_url, args.token, args.reviewer_token))
+    evidence = asyncio.run(run(args.base_url, args.token, args.reviewer_token,
+                              read_order=args.read_order, other_order=args.other_order,
+                              approval_order=args.approval_order))
     print(json.dumps(evidence, ensure_ascii=False, indent=1))
     if args.out:
         out = Path(args.out)

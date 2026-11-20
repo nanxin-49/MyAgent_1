@@ -1,134 +1,110 @@
 # 运行与部署
 
-## Docker（推荐）
+## 一键本机 Demo
 
-要求：Docker + Docker Compose；Python 3.12 由镜像提供。
+需要 Python 3.12、uv、Docker。模型采用 Anthropic 兼容协议，示例模板为 deepseek-flash；模型是否可用由服务商与用户配置决定。
+
+用户自行从 `.env.example` 准备本机 `.env`，填写自己的 `ANTHROPIC_API_KEY`、`ANTHROPIC_MODEL`、`ANTHROPIC_BASE_URL`；不要提交或在日志/报告中输出凭据。Agent 验证任务不得读取本机 `.env`，应使用隔离合成配置。
 
 ```bash
+uv sync --locked --dev --python 3.12
+uv run python scripts/start_demo.py --open-console
+```
+
+PowerShell 命令相同；也可双击 `scripts/start_demo.cmd`。启动器会：启动 Redis/Chroma → 生成当天 fixture → 签发临时身份 → 启动回环 API → 等待 `/ready` → 打开页面。它打印的链接包含本次 Demo 凭据，不要分享。
+
+```bash
+# 依赖已经由用户管理时，跳过容器启动；只打印链接，不打开浏览器
+uv run python scripts/start_demo.py --no-docker --no-browser --port 8010
+```
+
+Ctrl+C 停止本次 API，依赖容器和数据保留。先停止旧 API 或选空闲端口；不要强制终止不属于本任务的进程。
+
+## 手工启动
+
+先启动依赖：`docker compose up -d redis chromadb`。默认 Redis 宿主端口 6379，Chroma 8001。Windows 端口保留时，先设 `$env:REDIS_PORT='16379'` 再起 Redis。
+
+需要业务聊天和审批时优先使用启动器配置临时身份。单独运行 uvicorn 默认拒绝业务请求，`/demo` 页面可打开并不代表已经获得客户权限。
+
+bash 示例：
+
+```bash
+uv run python -m demo.prepare
+export CARTCARE_BUSINESS_FIXTURE="$(pwd)/data/demo_business_fixture.json"
+export REDIS_URL='redis://:cartcare123@127.0.0.1:6379/0'
+export CHROMA_HOST=127.0.0.1 CHROMA_PORT=8001 PROMETHEUS_PORT=0
+uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+PowerShell：
+
+```powershell
+uv run python -m demo.prepare
+$env:CARTCARE_BUSINESS_FIXTURE=(Resolve-Path data/demo_business_fixture.json).Path
+$env:REDIS_URL='redis://:cartcare123@127.0.0.1:6379/0'
+$env:CHROMA_HOST='127.0.0.1'
+$env:CHROMA_PORT='8001'
+$env:PROMETHEUS_PORT='0'
+uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+上面的 Redis 密码仅为 Compose 模板默认值，必须与用户自己的实例一致。不要通过重置已有数据卷来解决认证错误。`demo.prepare` 生成通用场景 fixture；启动器使用 `demo.prepare_h5_3` 的退款/审批演示 fixture，两者都有独立回归保护。
+
+## Docker 部署
+
+```bash
+# 用户自行准备 .env；不能把本机数据或凭据复制进镜像
 cp .env.example .env
-# 编辑 .env：至少填写 ANTHROPIC_API_KEY；按需修改 ANTHROPIC_MODEL / BASE_URL
 docker compose up -d --build
 curl -fsS http://127.0.0.1:8000/ready
 ```
 
-打开 <http://localhost:8000/demo>。应用容器 healthcheck 使用 `/ready`（Redis/Chroma 就绪）；nginx 使用 `/health`（进程存活）。
+Compose 包含 API、Redis、Chroma、Prometheus 和 nginx；生产镜像只复制运行模块，不包含测试、文档、独立 MCP SDK、本机运行数据或 `.env`。开发镜像使用 `--target development`，包含主项目测试依赖。
 
-已有旧 `echomind-*` 容器时，先阅读 [命名迁移](naming.md)，停旧栈并保留数据卷，再启动新栈。
+默认 `APP_ENV=production` 与 DenyAuthAdapter 不提供可登录的公共客服服务。生产接入需要实现并安装真实 AuthAdapter；本机 Demo Auth 需要同时满足 development、回环绑定/来源和服务端临时身份映射。不要为方便容器演示放宽这些检查。容器启动成功不能代替身份接入验收。
 
-## 本地开发
+知识和 Memory 通过 Chroma HTTP 使用命名卷；不需要嵌入式 `data/chroma` 挂载。模拟业务默认读取镜像内 `providers/fixtures/`；要使用自定义动态 fixture，显式挂载该文件并设置 `CARTCARE_BUSINESS_FIXTURE`。示例 fixture 的历史订单日期不保证仍在退款窗口内，本机演示应重新准备当天 fixture。
 
-Linux/macOS（bash）：
+应用健康检查用 `/ready`；nginx 使用镜像自带 wget 请求 `/health`。Prometheus 的独立 HTTP 端口和 API admin `/metrics` 是不同入口；当前模板未配置受保护 API 指标的抓取凭据，详见 [限制](limitations.md)。
 
-```bash
-uv sync --dev
-docker compose up -d redis chromadb
+## 配置与身份
 
-export REDIS_URL='redis://:cartcare123@localhost:6379/0'
-export CHROMA_HOST=localhost
-export CHROMA_PORT=8001
-export PROMETHEUS_PORT=0
+| 变量 | 用途 |
+| --- | --- |
+| `ANTHROPIC_API_KEY`、`ANTHROPIC_MODEL`、`ANTHROPIC_BASE_URL` | 模型连接；仅用户本机或授权环境配置 |
+| `REDIS_URL` | Memory、动作和检查点存储 |
+| `REDIS_PORT`、`REDIS_PASSWORD` | Compose 宿主映射与 Redis 模板配置 |
+| `CHROMA_HOST`、`CHROMA_PORT` | 外部 Chroma HTTP；本机通常 127.0.0.1:8001，容器内 chromadb:8000 |
+| `CARTCARE_BUSINESS_FIXTURE` | 模拟业务输入；未设置时使用 providers fixture |
+| `CARTCARE_AUTH_MODE`、`APP_ENV`、`API_HOST` | AuthAdapter 模式与回环 Demo 约束 |
+| `CARTCARE_DEMO_CREDENTIALS` | 服务端临时 Bearer 身份映射；不写入版本库 |
+| `CARTCARE_SKILLS_DIR`、`CARTCARE_SKILLS_MAX_PROMPT_CHARS` | 指导材料与总预算 |
+| `CARTCARE_TOOL_TRACE_MAX`、`PROMETHEUS_PORT` | Trace 容量与可选监控端口；0 关闭独立端口 |
+| `CARTCARE_ACTION_PREFIX`、`CARTCARE_CHECKPOINT_PREFIX` | 隔离动作/检查点命名空间 |
+| `CARTCARE_INTENT_LABELS` | 离线标签开关；不参与聊天决策 |
 
-uv run python -m demo.prepare
-export CARTCARE_BUSINESS_FIXTURE="$(pwd)/data/demo_business_fixture.json"
-uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-```
+新部署使用 `CARTCARE_*`；`core/env.py` 仍为现有配置保留 `ECHOMIND_*` 回退，不新增旧前缀。旧 Compose service/container/network 名称的 echomind 对应 cartcare；旧数据迁移前先备份，不删除共享卷，不直接执行 `down -v`。
 
-Windows PowerShell 对应命令：
+## 知识与健康
 
-```powershell
-uv sync --dev
-docker compose up -d redis chromadb
-$env:REDIS_URL = 'redis://:cartcare123@localhost:6379/0'
-$env:CHROMA_HOST = 'localhost'
-$env:CHROMA_PORT = '8001'
-$env:PROMETHEUS_PORT = '0'
-uv run python -m demo.prepare
-$env:CARTCARE_BUSINESS_FIXTURE = (Resolve-Path data/demo_business_fixture.json).Path
-uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-```
-
-如果 `.env` 里已有旧的 `REDIS_PASSWORD`，本地 `REDIS_URL` 要与实际 Redis 容器一致；不要为了改文档重置已有数据卷。Windows 若 6379/6380 被系统端口排除，可设置 `REDIS_PORT=16379` 启动 Redis，并把 `REDIS_URL` 端口同步改为 16379。
-
-## 环境变量
-
-新部署使用 `CARTCARE_*`；旧 `ECHOMIND_*` 仍作为回退：
-
-| 新名称 | 旧回退 | 用途 |
-| --- | --- | --- |
-| `CARTCARE_SKILLS_DIR` | `ECHOMIND_SKILLS_DIR` | Skills 目录 |
-| `CARTCARE_SKILLS_MAX_PROMPT_CHARS` | `ECHOMIND_SKILLS_MAX_PROMPT_CHARS` | Skills prompt 预算 |
-| `CARTCARE_TOOL_TRACE_MAX` | `ECHOMIND_TOOL_TRACE_MAX` | 进程内 Trace 容量 |
-| `CARTCARE_COMPOSER_MAX_TOKENS` | `ECHOMIND_COMPOSER_MAX_TOKENS` | 历史 Multi Composer |
-| `CARTCARE_COMPOSER_TEMPERATURE` | `ECHOMIND_COMPOSER_TEMPERATURE` | 历史 Multi Composer |
-| `CARTCARE_<AGENT>_MODEL` | `ECHOMIND_<AGENT>_MODEL` | 历史 Multi 角色模型 |
-
-其他常用变量：`REDIS_URL`、`CHROMA_HOST`、`CHROMA_PORT`、`CARTCARE_BUSINESS_FIXTURE`、`CARTCARE_AUTH_MODE`、`APP_ENV`、`API_HOST`、`PROMETHEUS_PORT`。
-
-## Demo Auth
-
-受控本地 Demo 需要同时配置：
-
-- `CARTCARE_AUTH_MODE=demo`
-- `APP_ENV=development`
-- `API_HOST=127.0.0.1`（或 `::1`）
-- 回环客户端/Host
-- `CARTCARE_DEMO_CREDENTIALS` 服务端 JSON 映射
-
-凭据键是自行生成、至少 32 字符的 Bearer token；值包含 `subject_id`、`customer_id`、`roles`，reviewer 另设 `review_customers`。没有默认凭据。Demo 页面分开输入 customer/reviewer/admin token，不保存到浏览器存储；不要把 Demo 暴露到公网或公共反向代理。真实验证器通过 `app.state.auth_adapter` / FastAPI 依赖安装。
-
-## 健康检查
-
-- `GET /health`：liveness，只判断进程内 orchestrator 已初始化。
-- `GET /ready`：readiness，检查 Redis ping + Chroma heartbeat；不调用模型，依赖未就绪返回 503。
-
-## 知识库初始化
-
-首次为空时从 `mcp/knowledge_assets/default_business_v1.json` 加载获批演示资料：
+首次打开空知识集合会验证正式资产并加载获批种子；可单独检查：
 
 ```bash
 uv run python -m mcp.seed_demo_knowledge --check-assets
 uv run python -m mcp.seed_demo_knowledge
 ```
 
-Chroma 只通过外部 HTTP Server 访问；不支持嵌入式 fallback。非空集合的 `--reset` 需先停写、完整备份，并通过 `--backup-file` 核对快照。
+非空集合的 `--reset` 需要停写、备份及 `--backup-file` 校验。不能为了演示格式化种子或修改批准哈希。
 
-## 测试
+`/health` 表示进程组件已初始化；`/ready` 检查 Redis ping 与 Chroma heartbeat，不调用模型。它们不验证真实模型可用、业务表完整恢复或所有知识条目的有效性。
 
-```bash
-uv lock --check
-uv run python -m pytest -q
-node --check demo/static/app/core.js
-node --check demo/static/app/customer.js
-node --test tests/demo_ui.test.cjs
-git diff --check
-```
+## 常见问题
 
-真实 Redis/Chroma 测试是 opt-in：`CARTCARE_TEST_LIVE_MEMORY=1` / `CARTCARE_TEST_LIVE_ACTIONS=1`，需要 `REDIS_URL`；真实 Chroma RAG 见 `tests/test_rag_http_integration.py`（`CARTCARE_RUN_CHROMA_HTTP_TEST=1`，`CHROMA_PORT` 默认 8001）。
+- Agent shell 的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` 可能覆盖本机配置。启动器会移除这两项继承值；不要在报告里打印完整环境。
+- Redis 认证失败：核对用户选择的实际实例、端口和凭据；启动器有本机端口/凭据探测，不通过清库修复。
+- Windows 6379/6380 被排除：选未占用端口，例如 16379，并同步 REDIS_URL。
+- Docker Hub 元数据/鉴权超时：基础镜像未下载，不能声称应用镜像已构建。修复用户网络后重试；保持 Python 3.12，不为绕过网络换到其他运行版本。
+- 固定网络 172.28.0.0/16 与已有网络重叠：先辨明归属，不自动删除其他网络或数据卷。
+- 新会话不重置模拟业务 state；重复退款/取消会触发幂等或 Policy。重置演示须由用户有意识地重启隔离实例。
 
-这些 live 测试会把主机名换成 `127.0.0.1`，但**沿用 `REDIS_URL` 里的端口和密码**，所以 Redis 跑在 16379 时直接这样跑即可（以本机 demo 栈为例）：
-
-```bash
-export REDIS_URL='redis://:cartcare123@127.0.0.1:16379/0'
-CARTCARE_TEST_LIVE_ACTIONS=1 uv run python -m pytest -q tests/test_h4_1_live_persistence.py tests/test_h4_2_live_crash.py
-CARTCARE_TEST_LIVE_MEMORY=1 CHROMA_PORT=8001 uv run python -m pytest -q tests/test_memory_live_services.py
-```
-
-## Docker 常见问题
-
-- **app 镜像构建失败，`python:3.12-slim` 元数据超时**：这是 Docker Hub 网络/代理问题，不是 Dockerfile 错误。可先使用本地 uvicorn 路径；修复 Docker Desktop 代理或预加载基础镜像后再 `docker compose up -d --build`。
-- **6379/6380 端口 bind forbidden**：Windows 可能把端口加入排除范围。`netsh interface ipv4 show excludedportrange protocol=tcp` 查看；用 `REDIS_PORT=16379 docker compose up -d redis`，并把 `REDIS_URL` 端口同步改为 16379。
-- **network pool overlaps**：旧 Compose 网络可能仍占用 `172.28.0.0/16`。确认旧容器已停止后删除旧网络，再启动新网络；不要删除数据卷。
-- **旧 `echomind-app` 不在 Compose 管理内**：它可能单独占用 8000；停止/删除该容器后再启动当前 app。旧 `echomind-*` 容器迁移见 [命名迁移](naming.md)。
-
-## 备份与迁移
-
-- Redis/Chroma 数据卷由 Docker Compose 管理；`docker-deploy.sh backup` / `restore` 使用 `cartcare-redis` / `cartcare-chromadb` 容器名。
-- 旧容器迁移见 [命名迁移](naming.md)；不要在没有备份时执行 `docker compose down -v`。
-- 缓存目录由 `pyproject.toml` 配置；本机历史归档不属于公共仓库运行时依赖。
-
-## 相关文档
-
-- [架构与边界](architecture.md)
-- [评测结果](evaluation.md)
-- [已知限制](limitations.md)
-- [命名迁移](naming.md)
+备份入口为 `docker-deploy.sh backup` / `restore`，使用 cartcare 容器名；恢复是覆盖操作，执行前确认目标。更多验证见 [测试](testing.md)、[API](api.md)、[MCP](mcp-integration.md) 与 [限制](limitations.md)。

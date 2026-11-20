@@ -4,7 +4,7 @@ CartCare 是 Agent Harness 与演示用客服 Agent，不是生产客服系统�
 
 ## 身份与业务后端
 
-- Demo `user_id` 不是正式认证；审批 API 沿用演示身份模型。生产环境需要替换 AuthAdapter、凭据生命周期和部署安全审查。
+- 身份只来自服务端 Principal；请求体 user_id 不是认证。Demo 使用回环临时 Bearer 身份，默认 AuthAdapter 拒绝业务请求。生产需要安装真实验证器并管理凭据生命周期。
 - 商城、支付、退款执行和人工交接都是明确标注的模拟后端；没有接入真实商城、支付网关、工单或坐席系统。
 - 模拟业务表是进程内 fixture；PendingAction/检查点持久化在 Redis，不等于业务数据持久化。重启后业务状态从 fixture 重建。
 
@@ -24,8 +24,7 @@ CartCare 是 Agent Harness 与演示用客服 Agent，不是生产客服系统�
 ## RAG 与检索
 
 - 生产默认仍是字符 n-gram 词法基线，阈值 0.35；不是神经语义检索。
-- H2-5 的 bge-small 语义/hybrid 实验没有在 Recall@5 上赢 B0-calibrated，生产未切换；真实 embedding 后端、collection 重建和 `/chat` 复验未做。
-- dev 只有 8 个负例，B0-calibrated 在 test 上 FPR 8/9，说明阈值泛化不足；不能把小样本校准当成统计保证。
+- 尚未承诺神经语义 embedding、混合检索或统计校准保证；历史实验单独归档，不能用旧结果替代当前版本复验。
 - `usable` 只表示检索片段通过来源、版本和评分校验；引用不等于逐句事实核验。
 - 外部 Chroma Server 是唯一存储路径，连接失败明确失败，不切换嵌入式数据库。
 
@@ -44,17 +43,18 @@ CartCare 是 Agent Harness 与演示用客服 Agent，不是生产客服系统�
 - 后台画像状态只标记 `scheduled_unobserved`，不把调度成功视为落库成功。
 - 读工具超时后不自动重试，避免后台 worker 重叠；模型需要显式再发起。
 
-## 评测口径
+## 验证边界
 
-- 所有真实模型结果来自 `deepseek-flash`、演示业务后端和指定样本；不是生产 SLA、长期稳定性或大规模负载证据。
-- H2-3 全量 180 的逐 check 安全/工具指标因中断不可恢复；H2-4/H3-6 的样本量较小，1–3 条差异可能只是噪声。
-- H3-6 真实模型整体成功率有限；主要失败是反问确认、越权订单不调用 action、FAQ low_confidence/no_answer，不是 harness 执行错误。
-- 没有真实支付成功率、完整客服交接集成或生产规模负载证据。
+- 假模型/单元回归只证明确定性契约和业务保护，不证明真实模型工具选择质量。
+- 真实服务、真实 SDK 协议、真实 HTTP、真实模型和真实浏览器是不同层级；每次报告只列实际完成的层级。
+- 历史模型/检索实验不再随应用分发；不能视为当前版本测量或生产 SLA。
+- 没有真实支付、完整客服坐席、长期稳定性或生产规模负载证据。
 
 ## 部署
 
-- Docker `/ready` healthcheck 已写入配置，但 H5-2 未重建应用镜像；干净环境验证见后续任务。
-- 旧 `ECHOMIND_*` 环境变量仍作为回退；历史 hardening 脚本仍引用旧容器名，属于历史证据，不是当前运行路径。
+- Docker 构建依赖可访问的 Python 3.12 基础镜像与包源；基础镜像下载失败时，不能将本机 Python 验证描述为 Docker 通过。
+- 旧 `ECHOMIND_*` 环境变量仍作为回退；历史脚本不属于当前部署入口。
+- Prometheus 模板未配置 admin `/metrics` 的抓取身份，不能把模板存在当成业务指标采集已生效；不要通过解除 API 认证解决。
 - 演示执行会改变当前进程内业务状态；新建会话不重置业务后端，重复退款/取消未必得到首次结果。
 
 ## 运营台与队列
@@ -67,6 +67,6 @@ CartCare 是 Agent Harness 与演示用客服 Agent，不是生产客服系统�
 ## 相关文档
 
 - [架构与边界](architecture.md)
-- [评测结果](evaluation.md)
+- [测试与验证](testing.md)
 - [运行与部署](operations.md)
-- [命名迁移](naming.md)
+- [API 与身份](api.md)

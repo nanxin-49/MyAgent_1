@@ -80,10 +80,10 @@ def test_deploy_scripts_and_env_example_use_cartcare_names():
     assert "CARTCARE_SKILLS_DIR" in (ROOT / "skills/README.md").read_text(encoding="utf-8")
 
 
-def test_readme_links_the_sunk_documents():
+def test_readme_links_current_project_documents():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for path in ("docs/architecture.md", "docs/evaluation.md", "docs/operations.md",
-                 "docs/limitations.md", "docs/naming.md"):
+                 "docs/limitations.md", "docs/testing.md", "docs/api.md"):
         assert path in readme
         assert (ROOT / path).is_file()
     assert "cash/" not in readme

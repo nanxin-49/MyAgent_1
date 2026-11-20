@@ -29,7 +29,18 @@ RUN useradd -m -u 1000 cartcare
 COPY --from=dependencies /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=dependencies /usr/local/bin /usr/local/bin
 # 复制应用代码
-COPY --chown=cartcare:cartcare . .
+COPY --chown=cartcare:cartcare actions/ actions/
+COPY --chown=cartcare:cartcare agents/ agents/
+COPY --chown=cartcare:cartcare api/ api/
+COPY --chown=cartcare:cartcare core/ core/
+COPY --chown=cartcare:cartcare memory/ memory/
+COPY --chown=cartcare:cartcare mcp/ mcp/
+COPY --chown=cartcare:cartcare monitor/ monitor/
+COPY --chown=cartcare:cartcare policies/ policies/
+COPY --chown=cartcare:cartcare providers/ providers/
+COPY --chown=cartcare:cartcare skills/ skills/
+COPY --chown=cartcare:cartcare demo/ demo/
+COPY --chown=cartcare:cartcare config/ config/
 
 # 创建必要目录，只调整运行期需要写入的目录权限，避免递归 chown 整个应用。
 RUN mkdir -p /app/data/chroma /app/logs /app/config && \

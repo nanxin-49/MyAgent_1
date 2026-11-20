@@ -81,11 +81,10 @@ services:
     environment:
       # 容器内固定值，覆盖 .env 中的本地路径
       - REDIS_URL=redis://:${REDIS_PASSWORD:-cartcare123}@redis:6379/0
-      - CHROMA_PERSIST_DIRECTORY=/app/data/chroma
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
       - CARTCARE_SKILLS_DIR=/app/skills
     volumes:
-      - ./data/chroma:/app/data/chroma
-      - ./data/eval:/app/data/eval
       - ./skills:/app/skills
       - ./logs:/app/logs
     depends_on:
@@ -119,7 +118,7 @@ services:
     networks:
       - cartcare-network
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost/health', timeout=5)"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
       interval: 30s
       timeout: 10s
       retries: 3
