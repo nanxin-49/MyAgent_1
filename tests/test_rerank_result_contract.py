@@ -223,7 +223,8 @@ def test_direct_optional_rerank_does_not_claim_success_on_invalid_output():
     ('[1,0]', 2, 'ranked'), ('[0]', 1, 'not_needed'), ('[]', 0, 'no_candidates')])
 def test_agent_tool_payload_and_trace_preserve_actual_rerank(output, count, expected_status):
     import json
-    from agents.agent_orchestrator import GeneralAgent, Request
+    from agents.agent_orchestrator import Request
+    from agents.support_agent import SingleSupportAgent
     from agents.tools import build_shared_rag_tools
     _, manager, _ = setup(output, count=count)
     class Messages:
@@ -235,7 +236,7 @@ def test_agent_tool_payload_and_trace_preserve_actual_rerank(output, count, expe
                     'name': 'search_knowledge_base', 'input': {'query': 'policy', 'top_k': 1}}])
             return SimpleNamespace(content=[{'type': 'text', 'text': '请按检索状态核验知识。'}])
     messages = Messages()
-    agent = GeneralAgent(SimpleNamespace(messages=messages), 'fake')
+    agent = SingleSupportAgent(SimpleNamespace(messages=messages), 'fake')
     agent.set_shared_tools(build_shared_rag_tools(manager))
     response = asyncio.run(agent.handle(Request(message='policy', user_id='u', conv_id='c')))
     trace = response.tool_traces[0]

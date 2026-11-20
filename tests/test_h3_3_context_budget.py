@@ -150,14 +150,3 @@ def test_context_compression_off_records_but_does_not_compress():
 
 
 # ── comparison runner ───────────────────────────────────────────────────────
-
-def test_context_budget_comparison_keeps_success_and_reduces_tokens():
-    from evaluation.h3_3.run_context_budget import evaluate
-
-    report = evaluate()
-    on, off = report["arms"]["on"], report["arms"]["off"]
-    assert on["task_success_rate"] == 1.0
-    assert off["task_success_rate"] == 1.0
-    assert on["estimated_tokens"] < off["estimated_tokens"]
-    assert on["compressed_rounds"] > 0
-    assert on["executor_calls"] == off["executor_calls"]

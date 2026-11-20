@@ -89,3 +89,24 @@ def test_core_test_helpers_use_production_state_without_experiments(monkeypatch)
     assert {"get_order", "request_refund", "request_cancel_order"} <= set(tools)
     runtime = SupportRuntime("fake", "fake", client=ScriptedModel([]))
     assert runtime._harness.policy_guard is True
+
+
+def test_shared_runtime_does_not_export_legacy_topology_or_classifier():
+    from agents import agent_orchestrator
+    from core import intent_recognizer
+
+    for name in ("AgentOrchestrator", "GeneralAgent", "TechnicalAgent", "BillingAgent",
+                 "EscalationAgent", "ResponseComposer", "RoutingDecision", "OrchestratorResult"):
+        assert not hasattr(agent_orchestrator, name), name
+    assert not hasattr(intent_recognizer, "IntentRecognizer")
+    assert agent_orchestrator.Request("order", "customer-1", "test").intent is None
+
+
+def test_default_tests_do_not_import_offline_evaluation():
+    for path in (ROOT / "tests").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+            if isinstance(node, ast.ImportFrom):
+                assert (node.module or "").split(".", 1)[0] != "evaluation", path
+            elif isinstance(node, ast.Import):
+                assert all(alias.name.split(".", 1)[0] != "evaluation"
+                           for alias in node.names), path

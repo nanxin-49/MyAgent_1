@@ -1,9 +1,7 @@
 """H2-1: component switches, evaluation-only config, and JSON-scripted model."""
 import asyncio
 import json
-from datetime import datetime, timezone
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
@@ -78,63 +76,8 @@ def test_chat_inputs_do_not_expose_harness():
     assert runtime._harness.policy_guard is True
 
 
-def test_evaluation_factory_and_components_accept_harness():
-    from evaluation.runtime import EvaluationRuntimeFactory
-
-    config = HarnessConfig.evaluation(loop_control=False, policy_guard=False)
-    factory = EvaluationRuntimeFactory(
-        fixture_data={}, cfg={"api_key": "fake", "model": "fake"},
-        knowledge_tool=object(), skills_dir=".", max_prompt_chars=1000,
-        harness=config,
-    )
-    assert factory._harness is config
-    service, _ = action_service(harness=config)
-    assert service._policy_guard is False
-    runtime = SupportRuntime("k", "m", client=ScriptedModel([]), harness=config)
-    assert runtime._harness is config
 
 
-def test_evaluation_factory_passes_harness_to_components(monkeypatch):
-    from evaluation.runtime import EvaluationRuntimeFactory
-
-    import actions
-    import agents.support_agent as support_agent
-    from mcp.tool_manager import Tool
-
-    captured = {}
-
-    class CaptureService:
-        def __init__(self, **kwargs):
-            captured["service"] = kwargs
-
-    class CaptureRuntime:
-        def __init__(self, **kwargs):
-            captured["runtime"] = kwargs
-
-        def set_shared_tools(self, tools):
-            captured["tools"] = tools
-
-        async def close(self):
-            return None
-
-    monkeypatch.setattr(actions, "ActionService", CaptureService)
-    monkeypatch.setattr(support_agent, "SupportRuntime", CaptureRuntime)
-    tool = Tool(name="knowledge_search", description="demo",
-                handler=lambda *args: [], schema={"type": "object", "properties": {}})
-    config = HarnessConfig.evaluation(loop_control=False)
-    factory = EvaluationRuntimeFactory(
-        fixture_data=raw_data(refunds=False), cfg={"api_key": "fake", "model": "fake"},
-        knowledge_tool=tool, skills_dir=str(Path(__file__).resolve().parents[1] / "skills"),
-        max_prompt_chars=5000, harness=config,
-    )
-
-    async def run():
-        async with factory() as runtime:
-            assert runtime is not None
-
-    asyncio.run(run())
-    assert captured["runtime"]["harness"] is config
-    assert captured["service"]["harness"] is config
 
 
 # ── individual switches ──────────────────────────────────────────────────────

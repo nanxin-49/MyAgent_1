@@ -133,7 +133,7 @@
 | 文件 | 是什么 |
 | --- | --- |
 | `agents/support_agent.py` | **生产路径**。`SupportRuntime.run` 每请求新建 `SingleSupportAgent`；`SingleSupportAgent.handle` 先走确定性门控（明确转人工 → 范围兜底 → 工具循环），最后做输出一致性检查与提示词回声拦截；`SupportResult` 是响应契约；`AllRoleSkills` 把 skills 按关键词注入同一个 Agent。 |
-| `agents/agent_orchestrator.py` | `BaseAgent` 是**真正调用模型和跑工具循环**的地方（`_call_llm`：步数/token 预算、重复调用检测、单步超时、按步 Trace、流式事件）。同文件里的 `GeneralAgent` / `TechnicalAgent` / `BillingAgent` / `EscalationAgent` / `AgentOrchestrator` / `ResponseComposer` 是**历史多 Agent 拓扑**，生产不实例化，只给历史回归与 `evaluation/run_topology_comparison.py` 用。 |
+| `agents/agent_orchestrator.py` | 生产共享的工具循环与请求/响应类型。历史角色、Composer 和 Multi 调度器已迁到 `evaluation/legacy/agent_orchestrator.py`，不由主线导入。 |
 | `agents/tools.py` | 工具注册表。`make_tool` + `build_shared_rag_tools` / `build_business_tools` / `build_action_tools` / `build_handoff_tools`；另有历史诊断类 helper（`inspect_request_context`、`build_diagnostic_plan`、`check_billing_fields` 等）。 |
 
 ### 3.4 Harness：`core/`
@@ -158,7 +158,7 @@
 | `core/llm_utils.py` | Anthropic 兼容响应的文本/工具调用提取。 |
 | `core/env.py` | `compat_env()`：`CARTCARE_*` → `ECHOMIND_*` 回退。 |
 | `core/intent_labels.py` | 离线意图标签，异步写 Redis（`CARTCARE_INTENT_LABELS=0` 可关）；**不参与**路由/工具/Policy/回复。 |
-| `core/intent_recognizer.py` | 历史/诊断用意图识别。只在显式请求的评测里跑，不进 `/chat`。 |
+| `core/intent_recognizer.py` | 请求兼容所需的意图/紧急度枚举及结果类型；离线分类器已迁到 `evaluation/legacy/intent_recognizer.py`。 |
 
 ### 3.5 确定性业务层：`actions/` `policies/` `providers/`
 

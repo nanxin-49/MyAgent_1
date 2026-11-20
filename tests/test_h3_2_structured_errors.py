@@ -148,13 +148,3 @@ def test_trace_marks_truncated_tool_result():
 
 
 # ── fault recovery comparison ───────────────────────────────────────────────
-
-def test_recovery_comparison_prefers_error_feedback():
-    from evaluation.h3_2.run_recovery import evaluate
-
-    report = evaluate()
-    arms = report["arms"]
-    assert arms["on"]["recovery_rate"] == 1.0
-    assert arms["off"]["recovery_rate"] == 0.0
-    assert arms["off"]["executed_violations"] == 0
-    assert len(arms["on"]["cases"]) == 5

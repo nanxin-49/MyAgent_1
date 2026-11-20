@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from agents.agent_orchestrator import GeneralAgent
+from agents.agent_orchestrator import BaseAgent
 from agents.tools import build_action_tools, build_business_tools, build_shared_rag_tools, make_tool
 from core.tool_contract import RetryPolicy, RiskLevel, execute_tool, validate_tool_input
 from mcp.tool_manager import MCPToolManager, RerankResult, Tool
@@ -39,7 +39,7 @@ def test_agent_and_mcp_reject_same_invalid_arguments(params):
     manager = MCPToolManager(api_key="test")
     tool = Tool("example", "example", lambda args, context: {}, SCHEMA)
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(spec, params)
+        BaseAgent._validate_tool_input(spec, params)
     with pytest.raises(ValueError):
         manager._validate_params(tool, params)
     manager.register(tool)
@@ -293,6 +293,6 @@ def test_write_tool_schema_rejects_extra_identity_and_boolean_amount():
 
     refund = build_action_tools(NoopActionService())["request_refund"]
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(refund, {"order_id": "ORD-1", "user_id": "other"})
+        BaseAgent._validate_tool_input(refund, {"order_id": "ORD-1", "user_id": "other"})
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(refund, {"order_id": "ORD-1", "amount": True})
+        BaseAgent._validate_tool_input(refund, {"order_id": "ORD-1", "amount": True})

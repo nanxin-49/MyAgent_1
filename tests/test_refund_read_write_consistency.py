@@ -216,7 +216,6 @@ def test_real_lifespan_refund_approval_and_http_query(monkeypatch, tmp_path):
     from agents import support_agent
     from memory import conversation_memory
     from mcp import knowledge_base, tool_manager
-    from core import intent_recognizer
     from monitor import performance_monitor
     import actions
     from actions import InMemoryActionStore
@@ -235,7 +234,6 @@ def test_real_lifespan_refund_approval_and_http_query(monkeypatch, tmp_path):
     runtime = SupportRuntime("fake", "fake", client=sdk)
     monkeypatch.setattr(support_agent, "SupportRuntime", lambda **kwargs: runtime)
     monkeypatch.setattr(conversation_memory, "MemoryManager", EmptyMemory)
-    monkeypatch.setattr(intent_recognizer, "IntentRecognizer", lambda **kwargs: SimpleNamespace())
     class KB:
         def __init__(self, **kwargs): pass
         async def doc_count_async(self): return 0

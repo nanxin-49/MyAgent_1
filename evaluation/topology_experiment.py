@@ -6,7 +6,8 @@ from dataclasses import replace
 from typing import Any
 
 from actions import ActionService, InMemoryBusinessActionBackend
-from agents.agent_orchestrator import AgentProfile, AgentType, BaseAgent, GeneralAgent
+from agents.agent_orchestrator import AgentProfile, AgentType, BaseAgent
+from evaluation.legacy.agent_orchestrator import GeneralAgent
 from agents.tools import (billing_tools, build_action_tools, build_business_tools,
                           build_shared_rag_tools, escalation_tools, general_tools, technical_tools)
 from providers.mock_backend import InMemoryBusinessBackend

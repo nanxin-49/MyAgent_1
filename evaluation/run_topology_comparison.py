@@ -21,7 +21,8 @@ from types import SimpleNamespace
 from anthropic import AsyncAnthropic
 from dotenv import load_dotenv
 
-from agents.agent_orchestrator import AgentOrchestrator, Request
+from evaluation.legacy.agent_orchestrator import AgentOrchestrator
+from agents.agent_orchestrator import Request
 from api.main import collect_rag_evidence, render_rag_citations
 from core.skill_loader import SkillManager
 from core.tool_contract import RetryPolicy

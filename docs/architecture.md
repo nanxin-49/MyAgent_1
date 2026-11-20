@@ -21,7 +21,7 @@ POST /chat
 → ChatResponse + Trace
 ```
 
-生产入口不经过 Intent → specialist dispatch、supporting Agent 或 Composer。旧 Multi 类保留给历史实验和回归，不是生产拓扑。
+生产入口不经过 Intent → specialist dispatch、supporting Agent 或 Composer。旧 Multi 类位于 `evaluation/legacy/`，仅供待迁出的历史离线工具使用；生产模块只保留共享工具循环与数据类型。
 
 ## Harness 七层
 

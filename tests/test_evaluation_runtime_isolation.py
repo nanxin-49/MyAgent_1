@@ -79,7 +79,7 @@ def started(monkeypatch, tmp_path):
 
     def no_classifier(**kwargs):
         raise AssertionError("production must not construct the offline intent classifier")
-    monkeypatch.setattr(intent_recognizer, "IntentRecognizer", no_classifier)
+    monkeypatch.setattr(intent_recognizer, "IntentRecognizer", no_classifier, raising=False)
     original_import = builtins.__import__
 
     def no_experiments(name, *args, **kwargs):

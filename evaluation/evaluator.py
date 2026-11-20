@@ -26,7 +26,8 @@ from anthropic import AsyncAnthropic
 
 from core.llm_utils import extract_text_content
 
-from core.intent_recognizer import IntentCategory, IntentRecognizer
+from core.intent_recognizer import IntentCategory
+from evaluation.legacy.intent_recognizer import IntentRecognizer
 
 logger = logging.getLogger(__name__)
 
