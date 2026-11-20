@@ -12,7 +12,7 @@
 
 ## 2. 每次会话怎么开始
 
-1. 读 `CARTCARE_PLAN.md` 第 3 节状态表，以及**当前任务**在第 4 节的详情。需要了解调用路径时读 `wiki/重点代码.md`，并以实际代码为准。不要通读全部历史报告、审计文档或其他 Wiki。
+1. 读 `CARTCARE_PLAN.md` 第 3 节状态表，以及**当前任务**在第 4 节的详情。需要了解调用路径时读 `docs/code-map.md`，并以实际代码为准。不要通读全部历史报告、审计文档或其他 Wiki。
 2. 运行 `git rev-parse HEAD` 和 `git status`。保留所有未提交改动，不 reset、不 checkout 覆盖、不 clean。
 3. 只做一个任务：用户指定的任务，或状态表中第一个依赖都已 `done` 的 `todo` 任务。先检查当前代码和证据，已满足验收标准就记为 `verified_no_fix`。
 4. 遵守任务所在阶段的时间盒（计划第 1 节）。超时 50% 时在 REPORT 中提出收窄建议。
@@ -26,7 +26,7 @@
 3. `CARTCARE_PLAN.md`（任务与状态）
 4. `docs/reports/<TASK-ID>.md`（新任务的证据）
 5. README、两份核心 Wiki、架构图
-6. 历史材料：已归档到本机 `cash/archive-20261025/`（Workbench、progress JSON、hardening、旧工程说明、T12 记录与截图）；`evaluation/reports/` 下的历史报告仍保留在版本库中，只读引用。
+6. 历史材料：Workbench、progress JSON、hardening、旧工程说明、T12 记录、截图及历史报告已在阶段 3 移至仓库外快照，内部维持原相对路径；定位见 `docs/evaluation.md`。
 
 - 文档和代码冲突时以代码为准，并报告文档漂移。
 - 不能因为某个文件、类、函数或 README 段落存在，就认定能力已生效。必须确认它接在可执行路径上。
@@ -127,7 +127,7 @@ git diff --check
 - `docs/CHANGELOG.md`：每轮完成后追加一节，记录主要修改、验证结果、遗留问题和提交号。
 - `docs/reports/<TASK-ID>.md`：单任务完整证据。
 - `wiki/CartCare定位与技术亮点.md`：定位或架构变化时
-- `wiki/重点代码.md`：可执行调用路径或核心模块职责变化时
+- `docs/code-map.md`：可执行调用路径或核心模块职责变化时
 
 `wiki/` 下其他文件是历史材料，不随普通任务更新。发现它们严重误导时，报告漂移并指出权威版本在哪里；只有用户明确要求清理文档时才修改。同一套架构说明不要在多个文件里重复。
 

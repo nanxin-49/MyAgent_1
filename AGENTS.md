@@ -1,5 +1,7 @@
 # AGENTS.md — CartCare 交接书
 
+> 路径更新（2026-11-20）：阶段 2 已提交为 `f147d96`，分支为 `codex/cartcare-mainline-cleanup`。阶段 3 已将下文提及的 `evaluation/`、已跟踪 `cash/`、旧 Wiki、`docs/reports/`、面试材料、历史 CHANGELOG 与演示截图移到仓库外原始字节快照；归档定位见 [历史材料](docs/evaluation.md)。下文这些路径是快照内原路径，不是当前仓库入口。阶段 2 验证为 750 passed / 12 skipped，Node 28 passed；以下旧状态和计数属于历史记录。协作规则与文档结构的全面同步留到阶段 4。
+
 > **给接手的 Agent。** 本文回答四件事：这是什么项目、每个文件是干什么的、本机环境怎么起来、现在处于什么状态。
 >
 > **规则不在这里。** 会话流程、架构红线、测试与安全规则、Git 规则、状态定义全部在 [`CLAUDE.md`](CLAUDE.md)，以那份为准；本文不重复，只在必要处引用。任务定义与进度在 [`CARTCARE_PLAN.md`](CARTCARE_PLAN.md)。
@@ -35,7 +37,7 @@
 | 1 | `CLAUDE.md` | 全读（每次会话自动加载，这里只是确认） |
 | 2 | `CARTCARE_PLAN.md` §3 状态表 + 当前任务在 §4 的定义 | 只读当前任务的详情 |
 | 3 | 本文 §2、§6 | 环境与状态 |
-| 4 | `wiki/重点代码.md` | **只在需要调用路径时**读 |
+| 4 | `docs/code-map.md` | **只在需要调用路径时**读 |
 | 5 | `docs/architecture.md`、`docs/limitations.md` | 需要解释设计取舍或写报告时 |
 
 **不要通读**：`cash/`（历史归档，只读）、`evaluation/reports/`（历史评测证据，按需引用）、`wiki/` 下非「重点代码」的文件（历史材料）、`docs/interview/`。
@@ -203,7 +205,7 @@
 | --- | --- |
 | `monitor/performance_monitor.py` | `PerformanceMonitor` + `AnomalyDetector`：成功率/延迟/告警/建议。`supports_routing=False`——单 Agent 下路由指标记 N/A，不要伪造。 |
 
-### 3.9 评测：`evaluation/`
+### 3.9 历史评测地图（已归档，以下均为快照内路径）
 
 | 路径 | 是什么 |
 | --- | --- |
@@ -240,7 +242,7 @@
 | `demo/prepare.py` / `prepare_h5_3.py` | 生成"当天"的演示业务 fixture（退款窗口重新计时） |
 | `demo/local_env.py` | 回环 demo 环境：探测 Redis（端口×凭据）、剥离 `ANTHROPIC_*` 泄漏、拼子进程 env |
 | `demo/print_credentials.py` | 生成一次性 Bearer token（进程退出即失效） |
-| `demo/preflight_h5_3.py` / `build_demo_evidence.py` | H5-3 预检；生成 `docs/demo-evidence/index.html` 证据页 |
+| `demo/preflight_h5_3.py` | 仍在使用的 Demo 预检；历史 `build_demo_evidence.py` 已随截图证据归档 |
 | `scripts/start_demo.py` | **推荐的一键本地演示**：起容器 → 生成 fixture → 签发凭据 → 起 uvicorn → 等 `/ready` → 打开 `/demo`（与 `/console`）；日志写 `logs/start_demo-*.log` |
 | `scripts/start_demo.cmd` | Windows 双击入口 |
 
@@ -273,7 +275,7 @@
 
 **新克隆的仓库里这两处是空**：demo 前要 `uv run python -m demo.prepare`（或直接用 `scripts/start_demo.py`），知识库为空时用 `uv run python -m mcp.seed_demo_knowledge`。
 
-### 3.15 文档：`docs/` `wiki/` `cash/`
+### 3.15 文档与历史地图（旧 Wiki、报告、面试、截图和 cash 已归档）
 
 `docs/`（当前有效文档）：
 
@@ -317,7 +319,7 @@ POST /chat
 → ChatResponse + Trace（/trace/tool/{request_id}）
 ```
 
-生产入口**不经过** Intent → specialist dispatch、supporting Agent 或 Composer。细节与每个任务的改动点见 `wiki/重点代码.md`。
+生产入口**不经过** Intent → specialist dispatch、supporting Agent 或 Composer。细节与每个任务的改动点见 `docs/code-map.md`。
 
 ---
 
@@ -346,7 +348,7 @@ export CARTCARE_BUSINESS_FIXTURE="$(pwd)/data/demo_business_fixture.json"
 uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-常用评测入口（都不需要模型，除非写明）：
+以下为快照中的历史评测入口，当前仓库不提供这些模块；独立恢复方法见 `docs/evaluation.md`：
 
 ```bash
 uv run python -m evaluation.run_system_eval                 # 确定性组件回放
@@ -397,7 +399,7 @@ c0e81c6 feat(demo): redesign the customer page as a conversation-first UI
 ### 6.4 已知文档漂移（尚未修，接手时可以顺手报告）
 
 1. `evaluation/README.md` 末尾指向 `../docs/project-organization.md`，该文件已归档到 `cash/`，链接是死的。
-2. `wiki/重点代码.md` 第 131 行仍写 `demo/static/demo.js`，但该文件已拆成 `demo/static/app/core.js` + `app/customer.js`。
+2. `docs/code-map.md` 第 131 行仍写 `demo/static/demo.js`，但该文件已拆成 `demo/static/app/core.js` + `app/customer.js`。
 
 ---
 

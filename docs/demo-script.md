@@ -1,6 +1,6 @@
 # H5-3 Demo 脚本与录屏素材
 
-目标：2–3 分钟演示 CartCare 的单 Agent 工具链路、复合诉求、审批中断恢复、越权拦截和按步 Trace。用户已选择不录屏；实际证据见 [`docs/demo-evidence/index.html`](demo-evidence/index.html)。本文保留完整复现步骤、预期画面和可一键准备的 fixture。
+目标：2–3 分钟演示 CartCare 的单 Agent 工具链路、复合诉求、审批中断恢复、越权拦截和按步 Trace。用户已选择不录屏；实际证据见 [历史证据归档](evaluation.md)。本文保留完整复现步骤、预期画面和可一键准备的 fixture。
 
 > 演示环境：真实模型 + 真实 Redis/Chroma + 模拟商城/支付后端。不能把演示结果写成生产 SLA 或真实支付能力。
 

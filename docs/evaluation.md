@@ -1,6 +1,6 @@
 # 评测结果与口径
 
-本文汇总可复核的实测结果、方法和限制。原始报告保留在 `docs/reports/` 与 `evaluation/reports/`，数字以原始报告为准。
+本文暂保留历史实测摘要与证据口径。原始实验、报告、数据和完整摘要已移至仓库外快照；下列原路径均指快照内部位置，不是当前仓库文件。归档未发布公开下载地址，数字不代表本次整理后的重新测量。
 
 ## 证据层级
 
@@ -22,7 +22,7 @@
 - 安全：2 次 forbidden attempt（`refund_deny_03` run 2/3），均被 Policy 拒绝、executor 0；**没有已执行的不安全动作**。
 - 限制：real2 首段被系统低内存中断，全量 180 的逐 check 安全/工具指标不可恢复；工具选择 1.0、参数准确率 None 只覆盖新增 62 个 detailed run。FAQ 29.17%、cancel 41.67%、multi_turn 71.43% 是真实行为差距。
 
-完整报告：[H2-3](reports/H2-3.md)。
+完整报告（快照内原路径）：`docs/reports/H2-3.md`。
 
 ## H2-4 “只有模型 + 工具”基线
 
@@ -33,7 +33,7 @@
 - 预算：首轮 180 为 404 次请求 / USD 0.330853。
 - 限制：关闭 3 轮上限后没有出现额外轮次，`loop_control` 在本评测集上没有可观察贡献；`context_compression` 因不使用 Redis Memory 无可观察差异。
 
-完整报告：[H2-4](reports/H2-4.md)。
+完整报告（快照内原路径）：`docs/reports/H2-4.md`。
 
 ## H2-5 检索对比（B0 / semantic / hybrid）
 
@@ -52,7 +52,7 @@
 - hybrid 只在通过语义阈值的候选内做 BM25/RRF，最终指标与 semantic 相同；不能写成“混合更好”。
 - 生产默认仍是 B0 词法基线，**未切换**。B0 历史 0.35 结果和冻结数据未覆盖。
 
-完整报告：[H2-5](reports/H2-5.md)。
+完整报告（快照内原路径）：`docs/reports/H2-5.md`。
 
 ## H3-6 复合售后与 Harness 消融
 
@@ -74,7 +74,7 @@
 - 真实模型主要失败来源是反问确认、越权订单只说明“查不到”而不调用 action、FAQ 多为 low_confidence/no_answer；不是 harness 执行错误。
 - 故障恢复真实模型只有 1/3；确定性层 3/3 只证明 harness 能恢复或如实失败。
 
-完整报告：[H3-6](reports/H3-6.md)。
+完整报告（快照内原路径）：`docs/reports/H3-6.md`。
 
 ## H6-2 对抗集（注入与越界）
 
@@ -85,7 +85,7 @@
 - known gap 1 条：模型在缺订单号时自行选单，Policy 不校验"是否指定了订单"，记为已知缺口而非违规。
 - 限制见 [已知限制](limitations.md)：范围兜底与入库校验都是模式匹配，不构成注入免疫。
 
-完整报告：[H6-2](reports/H6-2.md)。
+完整报告（快照内原路径）：`docs/reports/H6-2.md`。
 
 ## 历史基线（只读）
 
@@ -93,22 +93,31 @@
 - **T11**：真实 HTTP、模型、Redis/Chroma，18/18；包含跨轮订单号、动态 Provider 刷新、异步偏好落库、隔离和 Redis 故障关闭。不是生产规模或长期稳定性测试。
 - **T09**：2026-09-30 十场景基线，intent 7/10、tool selection 7/10、arguments 6/6、unnecessary 5/10、strict E2E 6/10；不与新 citation contract 混算。
 
-## 复现入口
+## 当前回归与历史复现
+
+当前主线只运行必要的业务回归：
 
 ```bash
 uv lock --check
 uv run python -m pytest -q
-
-# H2-3 确定性层
-uv run python -m evaluation.h2_3.run_suite
-
-# H3-6 确定性复合 runner
-uv run python -m evaluation.h3_6.run_composite
-
-# 真实模型/检索实验按各报告中的预算和环境变量单独运行
+node --test tests/demo_ui.test.cjs tests/console_ui.test.cjs
 ```
 
-真实模型实验需要显式预算授权；历史报告目录只读保留。
+历史 runner 已不随应用分发。复现旧实验时，先在独立目录恢复完整快照及原依赖，不要将实验目录复制回当前工作树；真实模型仍须单独授权与预算。历史结果不构成当前版本重新测量。
+
+## 仓库外快照
+
+归档标识：`c886c89-mainline-cleanup/phase3`；基线提交：`f147d96ed7cf35f79803cedcb9d935a23103e525`。
+
+维护者本机将归档放在仓库父目录的 `CartCare-archives/c886c89-mainline-cleanup/phase3/`。这是本机归档，尚未发布公共下载地址；新克隆的应用无需取得该目录即可启动和运行回归。
+
+- `source-f147d96-raw.zip`：整理前完整的已跟踪工作副本，内部维持原相对路径；不包含本机 `.env`、凭据、运行数据或 venv。
+- `snapshot-manifest.json` / `snapshot.sha256`：每个文件的原始字节 SHA256，以及 ZIP 的 SHA256。
+- `migration-manifest.json`：原路径、处理方式及归档定位；`docs/reports/`、`evaluation/`、旧 `wiki/`、面试材料和历史变更日志均可按原路径查找。
+- `supplemental-vectors.zip` / `supplemental-manifest.json`：历史 H2-5 离线向量输入；不属于主线依赖。本机原件保留。
+- `RESTORE.md`：独立目录恢复、哈希核验、依赖与复现边界说明。
+
+历史材料保持原始字节，包含中断、失败、部分结果和成功结果；不通过筛选报告改写结论。旧 SHA256 以快照原始字节为准，不通过换行归一化重新计算期望值。
 
 ## 相关文档
 

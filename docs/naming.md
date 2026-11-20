@@ -46,9 +46,7 @@
 
 以下内容属于历史证据，不改写，避免伪造当时的运行条件：
 
-- `evaluation/answerability/**` 的旧脚本仍检查 `echomind-app`、`echomind-redis`、`echomind-chromadb`；它们对应 2026-10 的旧镜像。
-- `evaluation/topology_eval.py` 的旧 Multi 环境变量清单、`agents/agent_orchestrator.py` 的旧 Multi 路径保留旧名回退。
-- `docs/CHANGELOG.md` 历史条目、`evaluation/reports/**` 历史报告中的旧名称保持原样。
+历史实验、旧 Multi 配置和变更日志已随 [独立快照](evaluation.md) 归档；旧名称保持原字节，当前运行配置的兼容回退不受影响。
 - `echomind.h3_6.composite_cases` 是版本化评测数据 schema，不随品牌迁移；改动会破坏历史用例兼容性。
 
 ## 验证

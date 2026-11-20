@@ -90,9 +90,11 @@ uv run python -m cartcare_mcp.server     # stdio，由客户端拉起
 
 > 凭据只放在客户端配置或服务端环境里，不要写进仓库；本仓库的演示令牌是一次性的。
 
-## 验证记录
+## 验证与历史记录
 
-`uv run python -m cartcare_mcp.smoke --out ../evaluation/reports/H6-1/mcp-smoke.json`（用官方 SDK 的 stdio 客户端当"外部客户端"）：
+当前可用 `uv run python -m cartcare_mcp.smoke --out ../data/mcp-smoke.json` 将新结果写入运行数据目录。该操作会提交模拟退款并执行审批，只应在隔离的 Demo 实例中运行。
+
+下表是历史 SDK stdio 客户端的验证记录，本次整理未重新运行：
 
 | 检查 | 结果 |
 | --- | --- |
@@ -103,7 +105,7 @@ uv run python -m cartcare_mcp.server     # stdio，由客户端拉起
 | 审批前执行 0 次 | 通过 |
 | reviewer 批准后 `completed` | 通过 |
 
-原始证据：`evaluation/reports/H6-1/mcp-smoke.json`。**没有调用模型**。
+原始证据位于独立快照内的 `evaluation/reports/H6-1/mcp-smoke.json`，定位方式见 [历史归档](evaluation.md)。**没有调用模型**。
 
 ## 限制
 

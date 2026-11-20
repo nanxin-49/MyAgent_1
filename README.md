@@ -16,7 +16,7 @@ CartCare 把模型的工具选择与确定性业务控制接成一条可观察�
 | 状态与中断恢复 | Redis PendingAction/检查点、审批后恢复、四类崩溃窗口 |
 | 护栏 | Principal、归属、Policy、审批、输出一致性、幂等 |
 | 可观测 | 工具级 Trace、按步 token/延迟/工具/停止原因 |
-| 评测框架 | 组件开关、假模型、回放、故障注入、轨迹评分、pass^k、消融 |
+| 回归验证 | 主线工具、权限、审批、恢复、RAG、SSE 与两端 UI 测试；离线实验另行归档 |
 
 ### Agent 六项能力
 
@@ -29,7 +29,7 @@ CartCare 把模型的工具选择与确定性业务控制接成一条可观察�
 | 根据错误纠错 | 故障注入恢复成功率 | H3-2、H3-6 |
 | 如实汇报部分成功 | 回答与 ActionResult 一致率 | H3-4、H3-6 |
 
-## 实测结果
+## 历史实测结果（实验材料已独立归档）
 
 > 模型：`deepseek-flash`；演示业务后端 + 真实 Chroma HTTP；不是生产 SLA。完整口径见 [评测结果](docs/evaluation.md)。
 
@@ -63,7 +63,7 @@ H2-3 的 180 条逐 check 安全/工具指标因首段中断不可完整恢复�
 
 商家端在 <http://localhost:8000/console>：待审批队列、按步轨迹、知识库状态。它同样只调用既有接口，批准/拒绝走既有 Action API，不做乐观更新。`uv run python scripts/start_demo.py` 会把两端的带凭据链接一起打印出来。
 
-> 不录屏；真实浏览器截图、ActionResult/Trace 和测试记录见 [Demo Evidence](docs/demo-evidence/index.html)。
+> 历史浏览器截图、ActionResult/Trace 和测试记录已移出公共主线，定位方式见 [历史评测与归档](docs/evaluation.md)。
 
 可直接观察：政策问答与 citation、订单/物流查询、库存澄清、退款允许/需审批/拒绝、取消、越权拦截、转人工；Pending approval 可 Approve / Reject / Resume（用户端回合卡片或商家端队列均可）。
 
@@ -100,7 +100,7 @@ flowchart TD
 
 实际入口：`api/main.py:chat` → `MemoryManager.get_context` → `SupportRuntime.run` → `SingleSupportAgent.handle` → `BaseAgent._call_llm` → `agents/tools.py` / `core/tool_contract.py`。最多 3 轮 Tool Calling；RAG 由 Agent 按需选择，不是每次请求的前置阶段。
 
-关键边界：动态事实只来自 Provider；政策知识只来自 RAG；危险动作必须经过 ActionService/Policy/审批；Trace 记录执行证据，不保存隐藏推理或原始 Memory。详细说明见 [架构与边界](docs/architecture.md) 和 [重点代码](wiki/重点代码.md)。
+关键边界：动态事实只来自 Provider；政策知识只来自 RAG；危险动作必须经过 ActionService/Policy/审批；Trace 记录执行证据，不保存隐藏推理或原始 Memory。详细说明见 [架构与边界](docs/architecture.md) 和 [重点代码](docs/code-map.md)。
 
 ## 已知限制
 
@@ -121,8 +121,7 @@ flowchart TD
 | [运行与部署](docs/operations.md) | Docker/本地启动、环境变量、Demo Auth、健康检查、知识库、测试 |
 | [已知限制](docs/limitations.md) | 单实例、模拟后端、检索、Memory、可观测、评测口径 |
 | [命名迁移](docs/naming.md) | `CARTCARE_*` / 旧 `ECHOMIND_*`、容器/网络/镜像迁移 |
-| [重点代码](wiki/重点代码.md) | 可执行调用路径和核心模块职责 |
-| [任务证据](docs/reports/) | 每个任务的实现、测试与限制 |
-| [变更日志](docs/CHANGELOG.md) | 每轮改动与验证结果 |
+| [重点代码](docs/code-map.md) | 可执行调用路径和核心模块职责 |
+| [历史证据定位](docs/evaluation.md) | 仓库外快照、原路径、哈希与恢复方式 |
 
-项目计划与任务状态见 `CARTCARE_PLAN.md`；协作规则见 `CLAUDE.md`。历史评测报告保留在 `evaluation/reports/`，本地归档不属于公共仓库运行时依赖。
+项目计划与任务状态见 `CARTCARE_PLAN.md`；协作规则见 `CLAUDE.md`。实验代码、历史报告和旧 Wiki 已独立归档，均不属于公共仓库运行时依赖；定位与验证方式见 `docs/evaluation.md`。

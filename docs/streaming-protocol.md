@@ -83,10 +83,10 @@ for (;;) {
 
 `/demo` 页面新增「流式进度（/chat/stream）」勾选：勾上后发送走 `streamRequest`，进度帧逐条渲染在 `#stream-progress` 面板，`final` 到达后再照旧查询 Trace 并渲染完整卡片。`answer` 帧只显示「回答已生成（已通过一致性检查）」，**不把正文提前塞进进度区**——否则又变成"先展示再撤回"。
 
-`demo/static/app/core.js` 导出 `parseSseFrames` / `progressLine`（经 `CartCareDemo` 暴露），供 `tests/demo_ui.test.cjs` 用假 DOM 验证；其中一条用例把 `evaluation/reports/H6-4/live-stream.json` 里**真实模型跑出来的帧**按 37 字符切块喂进解析器，确认分块边界不会丢帧。
+`demo/static/app/core.js` 导出 `parseSseFrames` / `progressLine`（经 `CartCareDemo` 暴露），供 `tests/demo_ui.test.cjs` 用假 DOM 验证；其中一条用例把 `tests/fixtures/stream_events.json` 中从历史录制抽取的最小契约帧按 37 字符切块喂进解析器，确认分块边界不会丢帧。
 
 ## 验证
 
 - `tests/test_h6_4_chat_stream.py`：帧顺序、`answer` 只出现在后处理之后、`answer` 与 `/chat` 的 `response` 一致、失败帧、断连不取消。
 - `tests/test_h6_4_stream_events.py`：事件来自工具循环，且不含 prompt / Memory 正文。
-- `evaluation/h6_4/capture_stream.py`：跑真实 SSE 路径（脚本化模型，0 次模型调用），产出 `evaluation/reports/H6-4/stream-demo.md` 与 `.sse`。
+- 历史流式捕获脚本与原始 SSE 记录已独立归档，见 [历史证据定位](evaluation.md)；当前 Python/API 和 Node 契约测试不读取这些记录。

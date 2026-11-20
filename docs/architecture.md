@@ -1,6 +1,6 @@
 # CartCare 架构与边界
 
-本文是 README 的详细版，说明可执行调用路径、Harness 分层和不可违反的边界。代码定位见 [`wiki/重点代码.md`](../wiki/重点代码.md)。
+本文是 README 的详细版，说明可执行调用路径、Harness 分层和不可违反的边界。代码定位见 [代码地图](code-map.md)。
 
 ## 请求路径
 
@@ -21,7 +21,7 @@ POST /chat
 → ChatResponse + Trace
 ```
 
-生产入口不经过 Intent → specialist dispatch、supporting Agent 或 Composer。旧 Multi 类位于 `evaluation/legacy/`，仅供待迁出的历史离线工具使用；生产模块只保留共享工具循环与数据类型。
+生产入口不经过 Intent → specialist dispatch、supporting Agent 或 Composer。旧 Multi 类及离线分类器已随实验快照移出主仓库；生产模块只保留共享工具循环与兼容数据类型。
 
 ## Harness 七层
 
@@ -33,7 +33,7 @@ POST /chat
 | 状态与中断恢复 | PendingAction、检查点、崩溃恢复、幂等回执 | `actions/`、`core/checkpoint*.py` |
 | 护栏 | Principal、归属、Policy、审批、输出一致性、幂等、范围兜底、检索内容标记 | `core/auth.py`、`policies/`、`core/output_consistency.py`、`core/scope_guard.py`、`core/content_guard.py` |
 | 可观测 | 工具级 Trace、按步 token/延迟/工具/停止原因 | `core/step_trace.py`、`/trace/tool/{request_id}` |
-| 评测框架 | 组件开关、假模型、回放、故障注入、轨迹评分、pass^k、消融 | `evaluation/` |
+| 回归验证 | 生产工具循环、权限、审批、恢复、RAG、SSE、UI 与故障路径 | `tests/`、`tests/support/`、`tests/fixtures/` |
 
 Harness 组件开关只在隔离评测环境中关闭；线上 `/chat` 不暴露开关。
 
@@ -99,7 +99,7 @@ Trace 记录 request_id、工具、校验参数、结果摘要、检索与引用
 
 ## 离线评测边界
 
-`POST /eval/run` 已退役。应用启动不再装配评测器、离线意图诊断器或实验 Runtime；客服、审批和恢复路径不依赖 `evaluation/`。该目录暂时保留历史离线工具与实验材料，后续按主线精简计划移出。
+`POST /eval/run` 已退役。应用启动不再装配评测器、离线意图诊断器或实验 Runtime；客服、审批和恢复路径不依赖 `evaluation/`。历史离线工具与实验材料已移至仓库外快照；原路径、哈希及恢复说明见 [历史评测与归档](evaluation.md)。
 
 ## 相关文档
 
