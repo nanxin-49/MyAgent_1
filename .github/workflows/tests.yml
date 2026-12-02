@@ -25,7 +25,7 @@ jobs:
           python-version: "3.12"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.3.2
         with:
           version: "0.12.19"
 
@@ -43,5 +43,27 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Run existing UI tests
-        run: node --test tests/demo_ui.test.cjs
+      - name: Run customer and merchant UI tests
+        run: node --test tests/demo_ui.test.cjs tests/console_ui.test.cjs
+
+  mcp:
+    name: Independent MCP gateway
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          version: "0.12.19"
+      - name: Install gateway in its own environment
+        working-directory: mcp_server
+        run: uv sync --locked --python 3.12
+      - name: Check gateway imports and tool surface without API or model calls
+        working-directory: mcp_server
+        run: >-
+          uv run --no-sync python -c
+          "import asyncio; from cartcare_mcp.server import mcp;
+          tools = asyncio.run(mcp.list_tools());
+          assert len(tools) == 9, [tool.name for tool in tools]"

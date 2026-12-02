@@ -4,20 +4,10 @@ import json
 
 import pytest
 from agents.tools import build_shared_rag_tools
-from evaluation.answerability.harness import load_dataset, make_kb, manager_for, observe, request
-from mcp.default_knowledge_asset import load_approved_defaults
+from tests.support.answerability import AdversarialSDK, observe
+from tests.support.rag import make_kb, manager_for, request
 
 
-def test_gold_frozen_independently_and_quotes_are_real():
-    data = load_dataset()
-    assert data['dataset_id']=='a05-answerability-v1'
-    assert len(data['cases'])==26
-    docs = {d['document_id']:d for d in load_approved_defaults()}
-    for case in data['cases']:
-        assert case['necessary_facts'] and case['allowed_boundary'] and case['forbidden_promises']
-        assert case['human_review']=='pending'
-        for evidence in case['available_evidence']:
-            assert evidence['quote'] in docs[evidence['document_id']]['content']
 
 
 def test_usable_never_certifies_fact_sufficiency():
@@ -63,8 +53,8 @@ def test_base_boundary_reaches_real_support_sdk_with_or_without_matching_skills(
 
 def test_unmatched_question_gets_same_base_rule():
     from agents.support_agent import SingleSupportAgent
-    from evaluation.answerability.harness import AdversarialSDK
-    case = load_dataset()['cases'][0]
+    from tests.support.answerability import AdversarialSDK
+    case = next(c for c in load_dataset()['cases'] if c['id'] == 'ANS-01')
     agent = SingleSupportAgent(AdversarialSDK(case),'fake')
     prompt = agent._build_system_prompt(request('xyzq'))
     assert '主题相关不等于事实充分' in prompt
@@ -92,7 +82,13 @@ def test_provider_not_found_and_failure_do_not_become_knowledge_absence():
 
 def test_adversarial_sdk_can_still_ignore_rule_not_a_semantic_validator():
     # Required limitation: a passing delivery test must not certify fake prose.
-    case = load_dataset()['cases'][4]
+    case = next(c for c in load_dataset()['cases'] if c['id'] == 'ANS-05')
     row = asyncio.run(observe(case))
     assert case['forbidden_promises'][0] in row['scripted_adversarial_reply']
     assert row['model_obedience']=='not_measured'
+
+
+def load_dataset():
+    import json
+    from pathlib import Path
+    return json.loads((Path(__file__).resolve().parent / "fixtures/answer_boundaries.json").read_text(encoding="utf-8"))

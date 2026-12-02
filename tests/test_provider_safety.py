@@ -14,7 +14,7 @@ from agents.tools import build_business_tools
 from providers import LogisticsProvider, OrderProvider, ProviderError, RefundProvider
 from providers.mock_backend import InMemoryBusinessBackend
 from tests.test_business_tools import FIXTURE, make_request
-from tests.test_support_production import EmptyMemory
+from tests.support.fakes import EmptyMemory
 
 
 MARKER = "N03-SYNTHETIC-PRIVATE-DATA"

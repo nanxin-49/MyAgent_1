@@ -22,11 +22,24 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import chromadb
+from core.content_guard import INGEST_REJECTED, instruction_hits
 from .knowledge_embeddings import EMBEDDING_VERSION, embed_document, embed_query
 from .rag_contract import KnowledgeDocument, ChunkMetadata, build_hit
 from .default_knowledge_asset import load_approved_defaults
 
 logger = logging.getLogger(__name__)
+
+
+class UnsafeKnowledgeContent(ValueError):
+    """Typed ingest rejection: the document carries instructions aimed at the Agent."""
+
+    error_code = INGEST_REJECTED
+
+    def __init__(self, document_id: Optional[str], hits: List[str]):
+        self.document_id = document_id
+        self.hits = list(hits)
+        super().__init__(
+            f"knowledge document rejected by content guard: {document_id} ({', '.join(self.hits)})")
 
 
 class KnowledgeBase:
@@ -120,10 +133,18 @@ class KnowledgeBase:
 
         Batch members commit individually; Chroma does not provide a transaction.
         Retry the identical request to recover a publishing record.
+
+        H6-2: a document whose text carries instructions aimed at the Agent is
+        rejected before any write. Documents are never rewritten — published
+        policy bytes must stay identical to the approved asset.
         """
         validated = [KnowledgeDocument.model_validate(doc) for doc in documents]
         if len({self._key(doc) for doc in validated}) != len(validated):
             raise ValueError("duplicate document/version in batch")
+        for doc in validated:
+            hits = instruction_hits(f"{doc.title}\n{doc.content}")
+            if hits:
+                raise UnsafeKnowledgeContent(doc.document_id, hits)
         with self._publication_lock:
             count = 0
             for doc in validated:

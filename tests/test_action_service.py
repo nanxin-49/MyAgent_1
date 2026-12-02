@@ -17,8 +17,10 @@ from actions import (
     InMemoryActionStore,
 )
 from actions.backend import ActionBackendError
-from agents.agent_orchestrator import BillingAgent, Request
+from agents.agent_orchestrator import Request
+from agents.support_agent import SingleSupportAgent
 from agents.tools import build_action_tools
+from core.harness import HarnessConfig
 from core.intent_recognizer import IntentCategory, UrgencyLevel
 from providers.mock_backend import InMemoryBusinessBackend
 
@@ -415,7 +417,7 @@ class _WriteToolClient:
 def test_agent_write_tool_round_trip_uses_action_service():
     service, backend = make_service(refunds=False)
     client = _WriteToolClient()
-    agent = BillingAgent(client, "test-model")
+    agent = SingleSupportAgent(client, "test-model")
     agent.set_shared_tools(build_action_tools(service))
     request = Request(
         message="申请退款",
@@ -444,7 +446,9 @@ def test_agent_max_tool_rounds_returns_observed_action_receipt_once():
     service, backend = make_service(refunds=False)
     client = _WriteToolClient()
     client.responses = [type("Response", (), {"content": [_ToolUseBlock()]})() for _ in range(3)]
-    agent = BillingAgent(client, "test-model")
+    # Repeated identical calls here exercise the round-limit receipt path, not
+    # duplicate detection (covered separately in H3-1).
+    agent = SingleSupportAgent(client, "test-model", harness=HarnessConfig(duplicate_call_limit=10))
     agent.set_shared_tools(build_action_tools(service))
     response = asyncio.run(agent.handle(Request(
         message="申请退款", user_id="customer-1", conv_id="conv-max-tool",
@@ -469,7 +473,7 @@ def test_agent_model_failure_after_action_preserves_action_receipt_and_trace():
             raise RuntimeError("demo model unavailable after action")
 
     client = type("FailingClient", (), {"messages": FailingMessages()})()
-    agent = BillingAgent(client, "test-model")
+    agent = SingleSupportAgent(client, "test-model")
     agent.set_shared_tools(build_action_tools(service))
     response = asyncio.run(agent.handle(Request(
         message="申请退款", user_id="customer-1", conv_id="conv-model-fail",

@@ -13,13 +13,16 @@ from memory.conversation_memory import MemoryManager, MsgRole
 @pytest.mark.skipif(os.getenv("CARTCARE_TEST_LIVE_MEMORY") != "1", reason="requires live Redis/Chroma")
 def test_live_memory_isolation_compression_and_long_term_metadata():
     load_dotenv()
+    # Loopback host, but keep the configured Redis port/credentials and Chroma port.
     configured = urlsplit(os.environ["REDIS_URL"])
     auth = configured.netloc.rsplit("@", 1)[0] + "@" if "@" in configured.netloc else ""
-    redis_url = urlunsplit((configured.scheme, f"{auth}127.0.0.1:6379",
+    redis_url = urlunsplit((configured.scheme, f"{auth}127.0.0.1:{configured.port or 6379}",
                             configured.path, configured.query, configured.fragment))
+    chroma_port = int(os.getenv("CHROMA_PORT") or 8001)
 
     async def scenario():
-        memory = MemoryManager(redis_url=redis_url, chroma_host="127.0.0.1", chroma_port=8001)
+        memory = MemoryManager(redis_url=redis_url, chroma_host="127.0.0.1", chroma_port=chroma_port)
+        assert await memory.readiness() == {"redis": True, "chroma": True}
         suffix = uuid.uuid4().hex
         alice, bob, session, other = (f"t11-a-{suffix}", f"t11-b-{suffix}",
                                       f"t11-c-{suffix}", f"t11-d-{suffix}")

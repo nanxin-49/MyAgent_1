@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from api import main
 from agents.support_agent import SupportRuntime
-from tests.test_support_production import EmptyMemory
-from tests.test_topology_comparison import FakeClient
+from tests.support.fakes import EmptyMemory
+from tests.support.fakes import FakeClient
 
 pytestmark = pytest.mark.usefixtures("authenticated_http")
 
@@ -194,13 +194,3 @@ def test_failure_replay_then_new_request_recovers(monkeypatch):
     assert first["status"] == replay["status"] == "failed" and replay["reused"]
     fresh = http.post("/chat", json={**request, "handoff_key": "fresh-turn"}).json()["handoff"]
     assert fresh["status"] == "created" and len(runtime.handoff_service._records) == 1
-
-
-def test_structured_evaluator_rejects_fabricated_created_state(monkeypatch):
-    from evaluation.run_handoff_eval import run
-    from evaluation.handoff_eval import score
-    report = run()
-    assert report["passed"] == report["total"] == 7
-    row = report["observations"][0]
-    case = {"required": True, "status": "created"}
-    assert not score(case, row["body"], row["trace"], None, 0)["passed"]

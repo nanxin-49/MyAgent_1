@@ -8,7 +8,8 @@ import pytest
 from pydantic import ValidationError
 from fastapi import HTTPException
 
-from agents.agent_orchestrator import GeneralAgent, Request
+from agents.agent_orchestrator import Request
+from agents.support_agent import SingleSupportAgent
 from agents.tools import build_shared_rag_tools
 from api.main import collect_rag_evidence, render_rag_citations
 from api import main as api_main
@@ -237,7 +238,7 @@ def test_agent_rag_tool_round_trip_exposes_only_usable_citations():
             return self.Messages(self)
 
     client = Client()
-    agent = GeneralAgent(client, "test-model")
+    agent = SingleSupportAgent(client, "test-model")
     agent.set_shared_tools(build_shared_rag_tools(manager))
     response = asyncio.run(agent.handle(Request(message="退款", user_id="demo-user", conv_id="demo-conv")))
     assert response.success is True

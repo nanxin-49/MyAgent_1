@@ -15,6 +15,9 @@ class ActionStore(Protocol):
 
     def save(self, action: PendingAction) -> PendingAction: ...
 
+    def list_recent(self, *, status: str | None = None,
+                    limit: int = 50) -> list[PendingAction]: ...
+
 
 class InMemoryActionStore:
     """Test/demo persistence; replaceable by a transactional repository later."""
@@ -37,6 +40,18 @@ class InMemoryActionStore:
         self._actions[action.action_id] = action
         self._idempotency[action.idempotency_key] = action.action_id
         return action
+
+    def list_recent(self, *, status: str | None = None,
+                    limit: int = 50) -> list[PendingAction]:
+        """Newest first, optionally filtered by status value."""
+        with self.lock:
+            items = [action for action in self._actions.values()
+                     if status is None or action.status.value == status]
+            items.sort(key=lambda action: (action.created_at, action.action_id), reverse=True)
+            return items[:max(1, min(int(limit), 200))]
+
+    def close(self) -> None:
+        return None
 
 
 __all__ = ["ActionStore", "InMemoryActionStore"]

@@ -10,18 +10,26 @@ from api import main
 from agents.support_agent import SupportRuntime
 from agents.agent_orchestrator import Request
 from agents.tools import build_shared_rag_tools
-from tests.test_support_production import EmptyMemory
-from tests.test_topology_comparison import FakeClient
-from tests.test_topology_comparison import NOW
-from evaluation.prepare_online_eval import prepare
-from evaluation.topology_experiment import isolated_business
+from tests.support.fakes import EmptyMemory
+from tests.support.fakes import FakeClient
+from tests.support.business import NOW
+from demo.fixtures import prepare
+from tests.support.business import isolated_business
 
 
 def test_demo_static_smoke():
     http = TestClient(main.app, headers={"Authorization": "Bearer test-customer-1"})
     assert http.get('/demo').status_code == 200
     assert 'CartCare' in http.get('/demo').text
-    assert http.get('/demo-assets/demo.js').status_code == 200
+    assert 'id="stream-mode"' in http.get('/demo').text
+    assert http.get('/demo-assets/app/core.js').status_code == 200
+    assert http.get('/demo-assets/app/customer.js').status_code == 200
+    assert http.get('/demo-assets/app/console.js').status_code == 200
+    console = http.get('/console')
+    assert console.status_code == 200
+    assert '商家端控制台' in console.text
+    for tab in ('tab-overview', 'tab-approvals', 'tab-traces', 'tab-knowledge'):
+        assert f'id="{tab}"' in console.text
     assert http.get('/demo-assets/style.css').status_code == 200
     scenarios = http.get('/demo-assets/scenarios.json').json()
     assert len(scenarios) == 10

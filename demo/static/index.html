@@ -1,22 +1,80 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CartCare · Support Agent Demo</title><link rel="stylesheet" href="/demo-assets/style.css">
-<script defer src="/demo-assets/demo.js"></script></head>
-<body><main>
-<header><span class="eyebrow">E-COMMERCE SUPPORT AGENT</span><h1>CartCare <span>Live Demo</span></h1>
-<p>LLM 选择工具 · Provider 提供事实 · 确定性规则控制动作 · Trace 展示执行证据</p></header>
-<aside>演示身份与内存业务后端，未接真实商城或支付。场景按钮仅填入消息；实际结果以 API 为准。
-退款场景需先生成新鲜 fixture 并重启服务；已完成动作会改变内存状态。<a href="/docs">API 文档</a></aside>
-<section><h2>选择场景</h2><div id="scenarios" class="scenarios"></div></section>
-<section><h2>受控本地 Demo 凭据</h2><p>需服务端显式启用回环 Demo Auth。凭据仅留在本页内存；客户凭据须匹配下方 user_id。审核与 Trace 使用独立权限。</p>
-<label>客户 Bearer token<input id="customer-token" type="password" autocomplete="off"></label>
-<label>Reviewer Bearer token<input id="reviewer-token" type="password" autocomplete="off"></label>
-<label>Admin Bearer token（Trace）<input id="admin-token" type="password" autocomplete="off"></label></section>
-<form id="chat-form"><div class="fields"><label>Demo user_id<input id="user-id" value="customer-1" required></label>
-<label>会话 conv_id（留空新建）<input id="conv-id" placeholder="响应后自动沿用"></label></div>
-<label>用户输入<textarea id="message" rows="3" required placeholder="例如：退款政策是什么？"></textarea></label>
-<div class="toolbar"><button type="submit">发送 /chat</button><button type="button" id="new-conversation">新会话</button><span id="status" role="status" aria-live="polite"></span></div></form>
-<div id="turns" aria-live="polite"></div>
-<footer>Client → API → MemoryManager → SingleSupportAgent → Tool Runtime → RAG / Providers / ActionService → Response / Trace<br>Eval 独立触发；引用证明检索来源，不代表逐句事实核验。</footer>
-</main></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CartCare · 客服演示</title>
+<link rel="stylesheet" href="/demo-assets/style.css">
+<script defer src="/demo-assets/app/core.js"></script>
+<script defer src="/demo-assets/app/customer.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">CartCare<span>电商客服 Agent 演示</span></div>
+  <div class="topbar-right">
+    <label class="field-inline">身份
+      <select id="identity"><option value="">手动输入</option></select>
+    </label>
+    <span id="status" role="status" aria-live="polite" class="status">就绪</span>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="chat" aria-label="对话">
+    <div id="turns" class="turns" aria-live="polite">
+      <div class="empty" id="empty-state">
+        <h2>从一个真实诉求开始</h2>
+        <p>右侧选一个场景，或直接输入，例如「为订单 ORD-DEMO-APPROVAL 提交 800 元退款」。</p>
+        <p class="meta">回答里的动作状态只来自 ActionService 回执；审批前不会显示「已完成」。</p>
+      </div>
+    </div>
+    <div id="stream-progress" class="panel progress" hidden></div>
+    <form id="chat-form" class="composer" autocomplete="off">
+      <label class="sr-only" for="message">用户输入</label>
+      <textarea id="message" rows="2" required
+                placeholder="例如：帮我查一下订单 ORD-DEMO-REFUND 的状态"></textarea>
+      <div class="composer-bar">
+        <div class="fields">
+          <label>Demo user_id<input id="user-id" value="customer-1" required></label>
+          <label>会话 conv_id<input id="conv-id" placeholder="留空新建"></label>
+        </div>
+        <div class="composer-actions">
+          <label class="switch"><input id="stream-mode" type="checkbox" checked> 流式进度</label>
+          <button type="button" id="new-conversation" class="btn ghost">新会话</button>
+          <button type="submit" class="btn primary">发送</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <div class="panel-head"><h2>场景</h2></div>
+      <div id="scenarios" class="chips"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>凭据</h2></div>
+      <p id="credential-source" class="meta">未收到启动脚本注入的凭据，请手动粘贴。</p>
+      <details id="manual-credentials" class="manual">
+        <summary>手动填写 token</summary>
+        <label>客户 Bearer token<input id="customer-token" type="password" autocomplete="off"></label>
+        <label>Reviewer Bearer token<input id="reviewer-token" type="password" autocomplete="off"></label>
+        <label>Admin Bearer token<input id="admin-token" type="password" autocomplete="off"></label>
+      </details>
+      <p class="meta">身份只来自服务端 Principal；客户 token 必须与 user_id 匹配。</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>链接</h2></div>
+      <p class="links">
+        <a href="/trace/view" target="_blank" rel="noopener">轨迹视图</a>
+        <a href="/docs" target="_blank" rel="noopener">API 文档</a>
+        <a href="/health" target="_blank" rel="noopener">健康检查</a>
+      </p>
+      <p class="meta">演示身份 + 内存业务后端，未接真实商城或支付。</p>
+    </section>
+  </aside>
+</main>
+</body>
+</html>

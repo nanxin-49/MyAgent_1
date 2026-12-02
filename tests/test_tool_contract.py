@@ -1,10 +1,11 @@
 """T08 contract tests for both local tool execution paths."""
 
 import asyncio
+import time
 
 import pytest
 
-from agents.agent_orchestrator import GeneralAgent
+from agents.agent_orchestrator import BaseAgent
 from agents.tools import build_action_tools, build_business_tools, build_shared_rag_tools, make_tool
 from core.tool_contract import RetryPolicy, RiskLevel, execute_tool, validate_tool_input
 from mcp.tool_manager import MCPToolManager, RerankResult, Tool
@@ -38,7 +39,7 @@ def test_agent_and_mcp_reject_same_invalid_arguments(params):
     manager = MCPToolManager(api_key="test")
     tool = Tool("example", "example", lambda args, context: {}, SCHEMA)
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(spec, params)
+        BaseAgent._validate_tool_input(spec, params)
     with pytest.raises(ValueError):
         manager._validate_params(tool, params)
     manager.register(tool)
@@ -65,6 +66,25 @@ def test_read_timeout_has_typed_result_and_does_not_use_fallback_for_validation(
     assert result.error_type == "timeout"
     assert result.retryable is True
     assert result.attempts == 1
+
+
+def test_sync_read_timeout_is_not_auto_retried():
+    calls = 0
+
+    def slow():
+        nonlocal calls
+        calls += 1
+        time.sleep(0.02)
+        return {"success": True}
+
+    spec = make_tool("slow", "slow", {}, lambda req, args: slow(), timeout_s=0.001,
+                     retry_policy=RetryPolicy(max_attempts=2))
+    result = asyncio.run(execute_tool(spec, {}, slow))
+    assert result.success is False
+    assert result.error_code == "timeout"
+    assert result.attempts == 1
+    time.sleep(0.05)
+    assert calls == 1
 
 
 def test_retryable_read_failure_retries_once():
@@ -273,6 +293,6 @@ def test_write_tool_schema_rejects_extra_identity_and_boolean_amount():
 
     refund = build_action_tools(NoopActionService())["request_refund"]
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(refund, {"order_id": "ORD-1", "user_id": "other"})
+        BaseAgent._validate_tool_input(refund, {"order_id": "ORD-1", "user_id": "other"})
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(refund, {"order_id": "ORD-1", "amount": True})
+        BaseAgent._validate_tool_input(refund, {"order_id": "ORD-1", "amount": True})

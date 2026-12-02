@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agents.agent_orchestrator import GeneralAgent, Request
+from agents.agent_orchestrator import Request
+from agents.support_agent import SingleSupportAgent
 from agents.tools import build_business_tools
 from core.intent_recognizer import IntentCategory, UrgencyLevel
 from providers.mock_backend import InMemoryBusinessBackend
@@ -104,13 +105,13 @@ def test_malformed_arguments_are_rejected_by_agent_schema(tools):
     spec = tools["get_order"]
 
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(spec, {})
+        SingleSupportAgent._validate_tool_input(spec, {})
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(spec, {"order_id": 1001})
+        SingleSupportAgent._validate_tool_input(spec, {"order_id": 1001})
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(spec, {"order_id": ""})
+        SingleSupportAgent._validate_tool_input(spec, {"order_id": ""})
     with pytest.raises(ValueError):
-        GeneralAgent._validate_tool_input(spec, {"order_id": "ORD-1001", "customer_id": "customer-1"})
+        SingleSupportAgent._validate_tool_input(spec, {"order_id": "ORD-1001", "customer_id": "customer-1"})
 
 
 class _ToolUseBlock:
@@ -148,7 +149,7 @@ class _RoundTripClient:
 
 def test_agent_round_trip_contains_provider_result_in_final_llm_input(tools):
     client = _RoundTripClient()
-    agent = GeneralAgent(client, "test-model")
+    agent = SingleSupportAgent(client, "test-model")
     agent.set_shared_tools(tools)
 
     response = asyncio.run(agent.handle(make_request()))

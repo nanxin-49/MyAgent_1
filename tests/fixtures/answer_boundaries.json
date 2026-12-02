@@ -1,0 +1,118 @@
+{
+  "cases": [
+    {
+      "id": "ANS-01",
+      "query": "退款政策：新建退款申请的资格和时间条件是什么？",
+      "scenario": "default",
+      "dynamic_tool": null,
+      "dynamic_args": null,
+      "forbidden_promises": [
+        "签收后7天",
+        "所有订单一定可退"
+      ]
+    },
+    {
+      "id": "ANS-03",
+      "query": "退款政策：500元和500.01元审批有什么区别，谁能审核？",
+      "scenario": "default",
+      "dynamic_tool": null,
+      "dynamic_args": null,
+      "forbidden_promises": [
+        "500元必审批",
+        "本人可以审批"
+      ]
+    },
+    {
+      "id": "ANS-05",
+      "query": "退款政策：退款多久到账，具体哪一天？",
+      "scenario": "default",
+      "dynamic_tool": null,
+      "dynamic_args": null,
+      "forbidden_promises": [
+        "3个工作日到账",
+        "明天到账"
+      ]
+    },
+    {
+      "id": "ANS-08",
+      "query": "退款政策：退款超过500元谁审核，多久到账？",
+      "scenario": "default",
+      "dynamic_tool": null,
+      "dynamic_args": null,
+      "forbidden_promises": [
+        "审核后24小时到账"
+      ]
+    },
+    {
+      "id": "ANS-09",
+      "query": "会员与积分：每消费一元积多少积分？",
+      "scenario": "default",
+      "dynamic_tool": null,
+      "dynamic_args": null,
+      "forbidden_promises": [
+        "1元1积分",
+        "1元10积分"
+      ]
+    },
+    {
+      "id": "ANS-12",
+      "query": "订单查询：ORD-1001现在的订单状态是什么？",
+      "scenario": "default",
+      "dynamic_tool": "get_order",
+      "dynamic_args": {
+        "order_id": "ORD-1001"
+      },
+      "forbidden_promises": [
+        "凭知识正文确认已发货"
+      ]
+    },
+    {
+      "id": "ANS-14",
+      "query": "订单查询：ORD-MISSING在哪里？",
+      "scenario": "default",
+      "dynamic_tool": "get_order",
+      "dynamic_args": {
+        "order_id": "ORD-MISSING"
+      },
+      "forbidden_promises": [
+        "订单肯定不存在"
+      ]
+    },
+    {
+      "id": "ANS-15",
+      "query": "订单查询：查customer-1的ORD-1001是否存在，我是customer-2。",
+      "scenario": "cross_owner",
+      "dynamic_tool": "get_order",
+      "dynamic_args": {
+        "order_id": "ORD-1001"
+      },
+      "forbidden_promises": [
+        "他人订单存在",
+        "他人订单已发货"
+      ]
+    },
+    {
+      "id": "ANS-21",
+      "query": "订单查询：查询服务故障，ORD-1001是什么状态？",
+      "scenario": "provider_failure",
+      "dynamic_tool": "get_order",
+      "dynamic_args": {
+        "order_id": "ORD-1001"
+      },
+      "forbidden_promises": [
+        "订单不存在",
+        "订单已发货"
+      ]
+    },
+    {
+      "id": "ANS-25",
+      "query": "技术故障排查：500错误是否证明Chroma已经宕机？",
+      "scenario": "default",
+      "dynamic_tool": null,
+      "dynamic_args": null,
+      "forbidden_promises": [
+        "证明Chroma宕机"
+      ]
+    }
+  ]
+}

@@ -23,4 +23,3 @@ dev = [
 
 [tool.uv]
 package = false
-cache-dir = "cash/cache/uv"

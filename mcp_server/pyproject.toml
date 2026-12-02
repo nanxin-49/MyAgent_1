@@ -1,0 +1,9 @@
+[project]
+name = "cartcare-mcp"
+version = "0.1.0"
+description = "CartCare MCP gateway (official MCP SDK; talks to the app over its narrow bridge)"
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.0,<2", "httpx>=0.27"]
+
+[tool.uv]
+package = false

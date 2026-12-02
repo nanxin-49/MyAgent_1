@@ -117,6 +117,17 @@ class HandoffService:
             self._attempts[scope] = (fingerprint, result)
             return result
 
+    def list_recent(self, *, limit: int = 50, owners: set[str] | None = None) -> list:
+        """Newest first. ``owners`` scopes a reviewer to their customers.
+
+        Records live in this process only; there is no persistence to list from.
+        """
+        with self._lock:
+            records = [dict(record) for record in self._records.values()]
+        if owners is not None:
+            records = [record for record in records if record["owner"] in owners]
+        return records[-max(1, min(int(limit), 200)):][::-1]
+
     def get(self, handoff_id, principal: Principal):
         owner = customer_identity(principal)
         with self._lock:

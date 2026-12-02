@@ -1,7 +1,6 @@
-from tests.auth_helpers import customer, reviewer
+from tests.auth_helpers import customer
 """Production HTTP wiring and deterministic safety; fake SDK is not online evidence."""
 import asyncio
-from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -13,28 +12,13 @@ from api import main
 from agents.agent_orchestrator import Request
 from agents.support_agent import SupportRuntime
 from agents.tools import build_shared_rag_tools
-from evaluation.topology_experiment import SingleSupportAgent as ExperimentalAgent
-from tests.test_topology_comparison import CATALOG, NOW, FakeClient
-from evaluation.prepare_online_eval import prepare
-from evaluation.topology_experiment import isolated_business
-from evaluation import run_baseline
+from tests.support.business import CATALOG, NOW
+from tests.support.fakes import FakeClient
+from demo.fixtures import prepare
+from tests.support.business import isolated_business
 
 
-class EmptyMemory:
-    def __init__(self, **kwargs):
-        self.writes = []
-
-    async def get_context(self, *args, **kwargs):
-        return SimpleNamespace(recent_messages=[], to_prompt_text=lambda: "")
-
-    async def add_message(self, *args):
-        self.writes.append(args)
-
-    async def update_profile(self, *args):
-        pass
-
-    async def close(self):
-        pass
+from tests.support.fakes import EmptyMemory
 
 
 @pytest.mark.parametrize("case", CATALOG, ids=lambda c: c["id"])
@@ -93,20 +77,22 @@ def test_chat_uses_support_and_guarded_shared_tools(monkeypatch, case):
         assert len(backend.calls) == 1
 
 
-def test_production_preserves_accepted_single_with_structured_handoff_extension():
+def test_single_profile_registry_and_handoff_contract():
+    from agents.support_agent import support_helpers
     tools, _, _ = isolated_business(prepare(NOW)[0], NOW)
     runtime = SupportRuntime("test", "test", client=FakeClient("unused", {}))
     runtime.set_shared_tools(tools)
     production = runtime.make_agent()
-    experiment = ExperimentalAgent(FakeClient("unused", {}), "test")
-    experiment.set_shared_tools(tools)
-    experiment.profile = replace(experiment.profile, tool_scope=tuple(experiment.get_tools()))
     request = Request("退款", "customer-1", "test", principal=customer('customer-1'))
-    assert production.system_prompt == experiment.system_prompt
+    assert production.system_prompt == (
+        "你是 CartCare 电商客服助手。友好、简洁地回答用户问题。"
+        "如果问题超出你的能力范围，明确说明并建议转接专业客服。"
+    )
     assert "request_handoff" in production._build_system_prompt(request)
-    assert production.profile.temperature == experiment.profile.temperature
-    assert production.profile.max_tokens == experiment.profile.max_tokens
-    assert {k: v for k, v in production.get_tools().items() if k != "request_handoff"} == experiment.get_tools()
+    assert production.profile.temperature == 0.2
+    assert production.profile.max_tokens == 1200
+    assert set(production.get_tools()) == set(tools) | set(support_helpers()) | {"request_handoff"}
+    assert production.get_tools()["request_refund"] is tools["request_refund"]
     assert production._build_role_packet(request) == ""
 
 
@@ -125,21 +111,29 @@ def test_support_dangerous_schema_cannot_skip_policy_and_idempotency():
     assert first["action_id"] == second["action_id"] and len(backend.calls) == 1
 
 
-def test_historical_baseline_consumer_treats_single_routing_as_unobserved(monkeypatch):
-    chat = {"request_id": "single-test", "topology": "single", "agent_type": "support",
-            "agent_types": ["support"], "intent": None, "primary_agent": None,
-            "supporting_agents": None, "routing_reason": None, "routing_confidence": None,
-            "response": "请提供订单号", "tools_used": [], "latency_ms": 5}
-    monkeypatch.setattr(run_baseline, "_json_request", lambda _base, path, *args, **kwargs:
-        {"trace": {"request_id": "single-test", "tool_calls": [], "primary_agent": None,
-                   "supporting_agents": None}} if path.startswith("/trace/") else chat)
-    row = run_baseline._run_case({"id": "nullable", "messages": ["订单状态"],
-        "expected": {"intent": "order_status", "primary_agent": "general",
-                     "supporting_agents": [], "multi_agent": False}}, "http://localhost", 5)
-    assert row["actual"]["primary_agent"] is None
-    assert all(row["checks"][key] is None for key in
-               ("intent", "primary_routing", "supporting_routing", "multi_agent"))
-    metrics = run_baseline._metric_summary([row])
-    assert metrics["intent_accuracy"] is None
-    assert metrics["primary_routing_accuracy"] is None
-    assert metrics["multi_agent_trigger_rate"] is None
+
+
+def test_single_registry_keeps_classifier_fields_unobserved():
+    tools, _, _ = isolated_business(prepare(NOW)[0], NOW)
+    runtime = SupportRuntime("test", "test", client=FakeClient("get_order", {"order_id": "ORD-T09-ORDER"}))
+    runtime.set_shared_tools(tools)
+    req = Request("查询 ORD-T09-ORDER", "customer-1", "registry", principal=customer('customer-1'))
+    result = asyncio.run(runtime.run(req))
+    assert req.intent is None and req.entities == {}
+    assert result.tool_traces[0]["business_result"]["order_id"] == "ORD-T09-ORDER"
+
+
+def test_single_business_instances_keep_hitl_ownership_and_idempotency():
+    tools, service, backend = isolated_business(prepare(NOW)[0], NOW)
+    _, other_service, other_backend = isolated_business(prepare(NOW)[0], NOW)
+    req = Request("退款", "customer-1", "isolated", principal=customer('customer-1'))
+    pending = tools["request_refund"].handler(req, {"order_id": "ORD-T09-REFUND-APPROVAL", "amount": 600})
+    assert pending["status"] == "awaiting_approval" and backend.calls == []
+    other = Request("取消", "customer-2", "isolated", principal=customer('customer-2'))
+    denied = tools["request_cancel_order"].handler(other, {"order_id": "ORD-T09-OWNERSHIP"})
+    assert denied["status"] == "rejected" and backend.calls == []
+    args = {"order_id": "ORD-T09-CANCEL", "idempotency_key": "single-instance"}
+    first = tools["request_cancel_order"].handler(req, args)
+    second = tools["request_cancel_order"].handler(req, args)
+    assert first["action_id"] == second["action_id"] and len(backend.calls) == 1
+    assert other_service._store._actions == {} and other_backend.calls == []

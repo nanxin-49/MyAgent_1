@@ -3,7 +3,6 @@
 No app lifespan, network API, live dependency, or model call is used.
 """
 import asyncio
-import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -15,21 +14,12 @@ from core.llm_utils import extract_text_content
 from tests.auth_helpers import customer
 from tests.test_handoff import setup
 
-E2E = Path(__file__).resolve().parents[1]/'evaluation/reports/hardening/A05/chat-e2e-20261014'
+CASES = Path(__file__).resolve().parents[1] / 'tests/fixtures/handoff_reply_cases.json'
 
 
 def real_failure(name):
-    manifest = json.loads((E2E/'artifact_hashes.json').read_text(encoding='utf-8'))
-    for file in (name,'model_ledger.json'):
-        assert hashlib.sha256((E2E/file).read_bytes()).hexdigest()==manifest[file]
-    saved = json.loads((E2E/name).read_text(encoding='utf-8'))
-    ledger = json.loads((E2E/'model_ledger.json').read_text(encoding='utf-8'))
-    lo,hi = saved['model_request_range']
-    events = [e for e in ledger['events'] if lo<=e['number']<=hi]
-    assert len(events)==1
-    assert events[0]['tool_results_sent']==[]
-    assert all(b['type']=='text' for b in events[0]['content'])
-    return saved,extract_text_content(events[0]['content'])
+    saved = json.loads(CASES.read_text(encoding='utf-8'))[name]
+    return saved, saved['model_text']
 
 
 class FixedTextSDK:

@@ -5,6 +5,8 @@ CartCare 智能客服系统 — FastAPI 入口
 所有核心组件在 lifespan 中初始化，通过环境变量配置。
 """
 import asyncio
+import hmac
+import html
 import json
 import logging
 import os
@@ -22,14 +24,21 @@ if _ROOT not in sys.path:
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Depends
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File, Depends
 from core.auth import Principal, get_principal, require_admin, require_reviewer, customer_identity
+from core.checkpoint import ActionCheckpoint, CheckpointService, reconcile_checkpoint
+from core.checkpoint_resume import CheckpointResumer
+from core.env import compat_env
+from core.intent_labels import IntentLabelStore, label_turn, record_intent_label
+from core.stream_events import EVENT_VERSION, STOP, EventSink, emit as emit_event
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               RedirectResponse, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from actions import ActionResult
+from actions.models import ActionStatus
 from core.handoff import HandoffResult
 
 load_dotenv()
@@ -51,9 +60,35 @@ _orchestrator = None
 _memory       = None
 _tool_manager = None
 _monitor      = None
-_evaluator    = None
 _skill_manager = None
 _action_service = None
+_checkpoint_service = None
+_action_store = None
+_checkpoint_store = None
+_intent_label_store = None  # H6-2: analytics-only labels, never used for decisions
+
+# Demo launcher hand-off (set by scripts/start_demo.py through CARTCARE_DEMO_LAUNCH).
+# Disabled unless the launcher supplies a one-time ticket.
+
+
+def _demo_launch() -> Optional[Dict[str, Any]]:
+    """Parsed launcher payload, or None when the server was not started by it."""
+    raw = os.getenv("CARTCARE_DEMO_LAUNCH", "")
+    if not raw:
+        return None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return None
+    ticket = payload.get("ticket")
+    tokens = payload.get("tokens")
+    if not isinstance(ticket, str) or len(ticket) < 32 or not isinstance(tokens, dict):
+        return None
+    required = {"customer-1", "customer-2", "reviewer", "admin"}
+    if not required <= set(tokens) or not all(isinstance(v, str) and v for v in tokens.values()):
+        return None
+    return {"ticket": ticket, "tokens": tokens}
+
 
 def _anthropic_cfg() -> Dict[str, Any]:
     key = os.getenv("ANTHROPIC_API_KEY", "")
@@ -71,17 +106,17 @@ def _anthropic_cfg() -> Dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _orchestrator, _memory, _tool_manager, _monitor, _evaluator, _skill_manager, _action_service
+    global _orchestrator, _memory, _tool_manager, _monitor, _skill_manager, _action_service
+    global _checkpoint_service, _action_store, _checkpoint_store, _intent_label_store
 
     print(BANNER, flush=True)
 
     from agents.support_agent import SupportRuntime
     from agents.tools import build_shared_rag_tools
     from agents.tools import build_action_tools, build_business_tools
-    from actions import ActionService, InMemoryBusinessActionBackend
-    from core.intent_recognizer import IntentRecognizer
-    from evaluation.evaluator import EndToEndEvaluator
-    from evaluation.runtime import EvaluationRuntimeFactory, EVALUATION_PRINCIPAL
+    from actions import (ActionService, InMemoryBusinessActionBackend,
+                         RedisActionStore, RedisCheckpointStore)
+    from core.checkpoint import CheckpointService
     from mcp.knowledge_base import KnowledgeBase
     from mcp.tool_manager import MCPToolManager, Tool
     from core.tool_contract import RetryPolicy
@@ -93,18 +128,13 @@ async def lifespan(app: FastAPI):
     cfg = _anthropic_cfg()
     logger.info(f"模型: {cfg['model']}  base_url: {cfg.get('base_url', '(官方)')}")
 
-    # 可选意图诊断，仅用于显式请求的评测，不参与 /chat dispatch。
-    recognizer = IntentRecognizer(
-        api_key=cfg["api_key"],
-        base_url=cfg.get("base_url"),
-        model=cfg["model"],
-    )
-
     # Skills：启动时从目录加载业务能力说明，并在 Agent 调用 LLM 时动态注入。
-    skills_dir = os.getenv("ECHOMIND_SKILLS_DIR", str(pathlib.Path(_ROOT) / "skills"))
+    skills_dir = compat_env("CARTCARE_SKILLS_DIR", "ECHOMIND_SKILLS_DIR",
+                            str(pathlib.Path(_ROOT) / "skills"))
     _skill_manager = SkillManager(
         root_dir=skills_dir,
-        max_prompt_chars=int(os.getenv("ECHOMIND_SKILLS_MAX_PROMPT_CHARS", "5000")),
+        max_prompt_chars=int(compat_env(
+            "CARTCARE_SKILLS_MAX_PROMPT_CHARS", "ECHOMIND_SKILLS_MAX_PROMPT_CHARS", "5000")),
     )
     _skill_manager.load()
 
@@ -180,10 +210,27 @@ async def lifespan(app: FastAPI):
         business_data = json.load(handle)
     business_backend = InMemoryBusinessBackend(business_data)
     action_backend = InMemoryBusinessActionBackend(business_backend.state)
+    redis_url = os.getenv("REDIS_URL", "redis://redis:6379/0")
+    _action_store = RedisActionStore(
+        redis_url,
+        prefix=os.getenv("CARTCARE_ACTION_PREFIX", "cartcare:actions"),
+    )
     _action_service = ActionService(
         business_backend=business_backend,
         action_backend=action_backend,
+        store=_action_store,
     )
+    _checkpoint_store = RedisCheckpointStore(
+        redis_url,
+        prefix=os.getenv("CARTCARE_CHECKPOINT_PREFIX", "cartcare:checkpoints"),
+    )
+    _checkpoint_service = CheckpointService(_checkpoint_store)
+    # H6-2: analytics labels share the Memory Redis client; disabled with CARTCARE_INTENT_LABELS=0.
+    if os.getenv("CARTCARE_INTENT_LABELS", "1") != "0" and getattr(_memory, "_redis", None) is not None:
+        _intent_label_store = IntentLabelStore(
+            _memory._redis,
+            key=os.getenv("CARTCARE_INTENT_LABEL_KEY", "cartcare:intent_labels"),
+        )
     business_tools = build_business_tools(business_backend)
     business_tools.update(build_action_tools(_action_service))
     logger.info(
@@ -207,28 +254,16 @@ async def lifespan(app: FastAPI):
     )
     await _monitor.start()
 
-    # 评测器
-    _evaluator = EndToEndEvaluator(
-        orchestrator=None,
-        recognizer=recognizer,
-        api_key=cfg["api_key"],
-        base_url=cfg.get("base_url"),
-        model=cfg["model"],
-        baseline_path=os.getenv("EVAL_BASELINE_PATH", "/app/data/eval/baseline.json"),
-        runtime_factory=EvaluationRuntimeFactory(
-            fixture_data=business_data, cfg=cfg, knowledge_tool=knowledge_tool,
-            skills_dir=skills_dir,
-            max_prompt_chars=int(os.getenv("ECHOMIND_SKILLS_MAX_PROMPT_CHARS", "5000")),
-        ),
-        evaluation_principal=EVALUATION_PRINCIPAL,
-    )
-
     logger.info("CartCare 已就绪")
     yield
 
     await _monitor.stop()
     if _memory is not None:
         await _memory.close()
+    if _action_store is not None:
+        _action_store.close()
+    if _checkpoint_store is not None:
+        _checkpoint_store.close()
     if _orchestrator is not None:
         await _orchestrator.close()
     logger.info("CartCare 已关闭")
@@ -253,9 +288,41 @@ _DEMO = pathlib.Path(_ROOT) / "demo" / "static"
 app.mount("/demo-assets", StaticFiles(directory=_DEMO), name="demo-assets")
 
 
+def _demo_page(filename: str, ticket: Optional[str]):
+    """Serve a demo page, inlining credentials when the launcher's ticket matches.
+
+    The fragment and cookies both proved unreliable in at least one browser setup
+    (fragments dropped by the opener, cookies not persisted), while a query string
+    always arrives. So the ticket travels in ``?t=`` and the tokens are written into
+    the HTML body of that one response — no browser state required.
+    """
+    path = _DEMO / filename
+    launch = _demo_launch()
+    if launch is None or not ticket or not hmac.compare_digest(ticket, launch["ticket"]):
+        return FileResponse(path)
+    page = path.read_text(encoding="utf-8")
+    # ``</`` inside a JSON string would close the script element early.
+    payload = json.dumps(launch["tokens"], ensure_ascii=False).replace("</", "<\\/")
+    script = ("<script>window.__CARTCARE_DEMO_CREDENTIALS__ = "
+              f"{payload};</script>\n</head>")
+    return HTMLResponse(page.replace("</head>", script, 1),
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.get("/demo", include_in_schema=False)
-async def demo_ui():
-    return FileResponse(_DEMO / "index.html")
+async def demo_ui(t: Optional[str] = None):
+    """Customer side of the demo."""
+    return _demo_page("index.html", t)
+
+
+@app.get("/console", include_in_schema=False)
+async def console_ui(t: Optional[str] = None):
+    """Merchant side: approval queue, traces and knowledge status.
+
+    Read/write goes through the existing APIs only — this page never implements
+    policy and never executes an action itself.
+    """
+    return _demo_page("console.html", t)
 
 
 # ── 请求/响应模型 ─────────────────────────────────────────────────────────────
@@ -264,6 +331,23 @@ class ChatRequest(BaseModel):
     user_id:     Optional[str] = None
     conv_id:     Optional[str] = None
     handoff_key: Optional[str] = Field(default=None, min_length=1, max_length=128)
+
+
+class ToolCallRequest(BaseModel):
+    """H6-1 bridge: identity comes from the server Principal, never from the body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool: str = Field(min_length=1, max_length=64)
+    args: Dict[str, Any] = Field(default_factory=dict)
+
+
+# Tools the external MCP gateway may call. Helpers and internal probes stay unexposed.
+MCP_BRIDGE_TOOLS = frozenset({
+    "get_product", "get_order", "get_shipment", "check_inventory", "get_refund_status",
+    "search_knowledge_base",
+    "request_refund", "request_cancel_order", "request_handoff",
+})
 
 
 class ChatResponse(BaseModel):
@@ -350,12 +434,42 @@ class RecentToolTracesResponse(BaseModel):
     items: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class CheckpointResumeResponse(BaseModel):
+    request_id: str
+    conv_id: str
+    status: str
+    response: str
+    action_results: List[ActionResult] = Field(default_factory=list)
+    memory_write_status: str = "not_attempted"
+    already_resumed: bool = False
+
+
 # ── 路由 ──────────────────────────────────────────────────────────────────────
 @app.get("/health")
 async def health():
+    """Liveness only; dependency readiness is exposed by /ready."""
     if _orchestrator is None:
         raise HTTPException(503, "服务未就绪")
     return {"status": "ok", "agents": _orchestrator.get_stats()}
+
+
+@app.get("/ready")
+async def ready():
+    """Readiness for Redis and Chroma without calling the model."""
+    checks = {"orchestrator": _orchestrator is not None,
+              "redis": False, "chroma": False}
+    probe = getattr(_memory, "readiness", None)
+    if callable(probe):
+        try:
+            dependencies = await probe()
+        except Exception:
+            dependencies = {}
+        if isinstance(dependencies, dict):
+            checks["redis"] = bool(dependencies.get("redis"))
+            checks["chroma"] = bool(dependencies.get("chroma"))
+    ready_now = all(checks.values())
+    body = {"status": "ready" if ready_now else "not_ready", "checks": checks}
+    return body if ready_now else JSONResponse(status_code=503, content=body)
 
 
 @app.get("/skills", tags=["Skills"], dependencies=[Depends(require_admin)])
@@ -383,6 +497,19 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
     主对话接口。完整流程：
       记忆读取 → SingleSupportAgent / Tool Contract → 记忆写入
     """
+    return await _handle_chat(req, principal)
+
+
+async def _handle_chat(req: ChatRequest, principal: Principal, *,
+                       conv_id: Optional[str] = None,
+                       request_id: Optional[str] = None,
+                       on_event: Optional[EventSink] = None) -> ChatResponse:
+    """Shared turn pipeline for ``/chat`` and ``/chat/stream``.
+
+    ``on_event`` only receives progress events from the tool loop (H6-4); the
+    answer text is produced here, after every post-processing step, so both
+    endpoints return and stream exactly the same turn.
+    """
     user_id = customer_identity(principal, req.user_id)
     if _orchestrator is None or _memory is None:
         raise HTTPException(503, "服务未就绪")
@@ -392,7 +519,7 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
     from agents.agent_orchestrator import Request as OrcReq
     from memory.conversation_memory import MsgRole
 
-    conv_id = req.conv_id or str(uuid.uuid4())
+    conv_id = conv_id or req.conv_id or str(uuid.uuid4())
 
     # 1. 读取记忆上下文
     from redis.exceptions import RedisError
@@ -419,7 +546,10 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
         context=full_context,
         history=history,
         handoff_key=req.handoff_key,
+        on_event=on_event,
     )
+    if request_id is not None:
+        orch_req.request_id = request_id
 
     # 3. 执行
     result = await _orchestrator.run(orch_req)
@@ -430,6 +560,12 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
     )
     confirmed_completed = confirmed_completed or result.handoff.handoff_created
     warning_codes = []
+    if _checkpoint_service is not None:
+        try:
+            _checkpoint_service.record_result(result, conv_id=conv_id, user_id=user_id)
+        except Exception:
+            logger.warning("checkpoint_write_failed request_id=%s", result.request_id)
+            warning_codes.append("checkpoint_write_failed")
 
     # Extend the existing bounded trace with counts, never raw memory or prompts.
     trace = _orchestrator.get_tool_trace(result.request_id)
@@ -473,10 +609,30 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
 
     # 5. 异步更新用户画像（不阻塞响应）
     if memory_observation["write_status"] == "completed":
-        asyncio.create_task(_memory.update_profile(user_id, conv_id))
+        asyncio.create_task(_memory.update_profile(user_id, conv_id, req.message))
         memory_observation["profile_update_status"] = "scheduled_unobserved"
 
     retrieval_status, citations = collect_rag_evidence(result.tool_traces)
+
+    # Structured stop reason for the streaming client; ChatResponse has no such
+    # field, and inferring it from the answer text would be guesswork.
+    await emit_event(on_event, STOP, {"stop_reason": result.stop_reason})
+
+    # 6. 异步记录离线意图标签（H6-2）。标签不参与路由、工具、Policy 或回复；
+    #    写失败只记日志，不影响已生成的响应。
+    if _intent_label_store is not None:
+        scope_trace = (trace or {}).get("scope_guard") or {}
+        asyncio.create_task(record_intent_label(_intent_label_store, label_turn(
+            message=req.message,
+            response=result.response,
+            tools_used=result.tools_used,
+            handoff_created=bool(getattr(result.handoff, "handoff_created", False)),
+            scope_categories=scope_trace.get("categories") or (),
+            request_id=result.request_id,
+        )))
+        if trace is not None:
+            trace["intent_label_status"] = "scheduled_unobserved"
+
     return ChatResponse(
         conv_id=conv_id,
         request_id=result.request_id,
@@ -498,6 +654,212 @@ async def chat(req: ChatRequest, principal: Principal = Depends(get_principal)):
     )
 
 
+# ── 流式进度（H6-4）───────────────────────────────────────────────────────────
+# 进度事件在发生时推送；答案文本在全部后处理（输出一致性、提示词拦截、引用渲染）
+# 之后整段推送，因此流式路径永远不会先让用户看到随后被撤回的动作宣称。
+
+_stream_tasks: set = set()
+
+
+def _sse_frame(event: str, payload: Dict[str, Any], seq: int) -> str:
+    body = json.dumps(payload, ensure_ascii=False, default=str)
+    return f"id: {seq}\nevent: {event}\ndata: {body}\n\n"
+
+
+async def _sse_frames(queue: "asyncio.Queue", task: "asyncio.Task",
+                      request_id: str, conv_id: str):
+    """Forward queued progress events until the turn finishes.
+
+    Closing this generator (client disconnect) must not cancel ``task``:
+    memory writes, checkpoints and action receipts still have to complete.
+    """
+    seq = 0
+    try:
+        # Inside the try: a client that disconnects before reading anything must hit
+        # the same keep-alive path as one that disconnects mid-stream.
+        seq += 1
+        yield _sse_frame("request", {"request_id": request_id, "conv_id": conv_id,
+                                     "topology": "single", "event_version": EVENT_VERSION}, seq)
+        while True:
+            getter = asyncio.ensure_future(queue.get())
+            try:
+                await asyncio.wait({getter, task}, return_when=asyncio.FIRST_COMPLETED)
+                item = getter.result() if getter.done() and not getter.cancelled() else None
+            finally:
+                # Cancellation of this generator must not orphan a pending queue read:
+                # it would hold the queue (and its buffered payloads) until shutdown.
+                if not getter.done():
+                    getter.cancel()
+            if item is None:
+                while not queue.empty():
+                    event, payload = queue.get_nowait()
+                    seq += 1
+                    yield _sse_frame(event, payload, seq)
+                break
+            event, payload = item
+            seq += 1
+            yield _sse_frame(event, payload, seq)
+    finally:
+        if not task.done():
+            _stream_tasks.add(task)
+
+
+@app.post("/chat/stream", tags=["Chat"])
+async def chat_stream(req: ChatRequest, principal: Principal = Depends(get_principal)):
+    """一次对话的 SSE 进度流。
+
+    事件：request → step/tool/policy/approval… → stop → answer → final（失败为 error）。
+    ``answer`` 与 ``/chat`` 的 ``response`` 完全相同，且只推送一次；``stop`` 携带
+    轮级停止原因，因为 ``ChatResponse`` 没有该字段。
+    """
+    if _orchestrator is None or _memory is None:
+        raise HTTPException(503, "服务未就绪")
+    # Fail as a normal HTTP status, not as a 200 stream with an error frame: an SSE
+    # client that ignores frames would otherwise read an auth failure as success.
+    customer_identity(principal, req.user_id)
+
+    request_id = uuid.uuid4().hex[:8]
+    conv_id = req.conv_id or str(uuid.uuid4())
+    queue: asyncio.Queue = asyncio.Queue(maxsize=512)
+
+    async def emit(event: str, payload: Dict[str, Any]) -> None:
+        try:
+            queue.put_nowait((event, payload))
+        except asyncio.QueueFull:
+            # A slow or disconnected client must not block the turn.
+            logger.warning("stream_event_dropped request_id=%s event=%s", request_id, event)
+
+    async def pipeline() -> None:
+        try:
+            chat_response = await _handle_chat(req, principal, conv_id=conv_id,
+                                               request_id=request_id, on_event=emit)
+        except HTTPException as exc:
+            detail = exc.detail
+            code = detail.get("error_code", "http_error") if isinstance(detail, dict) else "http_error"
+            message = detail.get("message", detail) if isinstance(detail, dict) else detail
+            await emit("error", {"error_code": code, "message": str(message),
+                                 "retryable": False})
+            return
+        except Exception as exc:  # noqa: BLE001 - report a typed frame, leak nothing
+            logger.warning("chat_stream_failed request_id=%s error_type=%s",
+                           request_id, type(exc).__name__)
+            await emit("error", {"error_code": "internal_error",
+                                 "message": "处理您的请求时出现问题，请稍后重试。",
+                                 "retryable": False})
+            return
+        await emit("answer", {"text": chat_response.response})
+        # JSON mode, not python mode: python-mode leaves datetime/Decimal objects that
+        # json.dumps(default=str) renders as "2026-10-02 00:00:00+00:00", which is not
+        # what /chat returns and not parseable by a strict ISO client.
+        await emit("final", chat_response.model_dump(mode="json"))
+
+    task = asyncio.create_task(pipeline())
+    _stream_tasks.add(task)
+    task.add_done_callback(_stream_tasks.discard)
+    return StreamingResponse(
+        _sse_frames(queue, task, request_id, conv_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/internal/tool-call", tags=["MCP"])
+async def internal_tool_call(body: ToolCallRequest, principal: Principal = Depends(require_admin)):
+    """Narrow bridge for the external MCP gateway (H6-1).
+
+    Identity is the server-verified Principal; the request body cannot name a customer.
+    Tools execute through the same contract, Policy and ActionService as the Agent path,
+    so write tools still pause for approval and never execute here.
+    """
+    if _orchestrator is None:
+        raise HTTPException(503, "服务未就绪")
+    if principal.customer_id is None:
+        raise HTTPException(403, {"error_code": "customer_identity_required",
+                                  "message": "MCP 桥接需要客户身份"})
+    if body.tool not in MCP_BRIDGE_TOOLS:
+        raise HTTPException(403, {"error_code": "tool_not_exposed",
+                                  "message": "该工具未通过 MCP 桥接开放"})
+    tools = _orchestrator.make_agent().get_tools()
+    spec = tools.get(body.tool)
+    if spec is None:
+        raise HTTPException(404, {"error_code": "tool_not_found", "message": "工具不存在"})
+
+    from agents.agent_orchestrator import Request as OrcRequest
+    from core.tool_contract import execute_tool
+
+    request = OrcRequest(request_id=f"mcp-{uuid.uuid4().hex[:12]}",
+                         message="", user_id=principal.customer_id,
+                         conv_id=f"mcp-{uuid.uuid4().hex[:8]}", principal=principal)
+    execution = await execute_tool(spec, body.args, lambda: spec.handler(request, body.args))
+    return {
+        "tool": body.tool,
+        "risk_level": spec.risk_level.value,
+        "success": execution.success,
+        "error_code": execution.error_code,
+        "retryable": execution.retryable,
+        "suggested_action": execution.suggested_action,
+        "result": execution.agent_payload(),
+    }
+
+
+# ── 运营只读队列（H7-1）────────────────────────────────────────────────────────
+# 审批队列与交接队列。两者都只返回摘要：足够审批和跳转，不暴露执行载荷。
+
+def _require_operator(principal: Principal = Depends(get_principal)) -> Principal:
+    if not ({"admin", "reviewer"} & principal.roles):
+        raise HTTPException(403, "需要审核或管理权限")
+    return principal
+
+
+def _action_summary(action) -> Dict[str, Any]:
+    decision = action.policy_decision
+    return {
+        "action_id": action.action_id,
+        "action_type": action.action_type.value,
+        "status": action.status.value,
+        "user_id": action.user_id,
+        "order_id": action.order_id,
+        "amount": None if action.amount is None else str(action.amount),
+        "policy_decision": decision.decision.value if hasattr(decision.decision, "value")
+                           else str(decision.decision),
+        "reason_code": decision.reason_code,
+        "policy_version": action.policy_version,
+        "request_id": action.request_id,
+        "created_at": action.created_at.isoformat(),
+        "updated_at": action.updated_at.isoformat(),
+        "reviewed_by": action.reviewed_by,
+        "execution_attempted_at": (action.execution_attempted_at.isoformat()
+                                   if action.execution_attempted_at else None),
+    }
+
+
+@app.get("/actions", tags=["Actions"])
+async def list_actions(status: Optional[str] = None, limit: int = 50,
+                       principal: Principal = Depends(_require_operator)):
+    """Approval queue. A reviewer only sees their ``review_customers``."""
+    if _action_service is None:
+        raise HTTPException(503, "服务未就绪")
+    if status is not None and status not in {value.value for value in ActionStatus}:
+        raise HTTPException(422, {"error_code": "invalid_status",
+                                  "message": f"未知的 status：{status}"})
+    scope = None if "admin" in principal.roles else set(principal.review_customers)
+    actions = _action_service.list_actions(status=status, limit=limit, customer_ids=scope)
+    return {"items": [_action_summary(action) for action in actions],
+            "count": len(actions)}
+
+
+@app.get("/handoffs", tags=["Handoff"])
+async def list_handoffs(limit: int = 50,
+                        principal: Principal = Depends(_require_operator)):
+    """Hand-off records. Process-local by design; see docs/limitations.md."""
+    service = getattr(_orchestrator, "handoff_service", None)
+    if service is None or not hasattr(service, "list_recent"):
+        raise HTTPException(503, "服务未就绪")
+    scope = None if "admin" in principal.roles else set(principal.review_customers)
+    records = service.list_recent(limit=limit, owners=scope)
+    return {"items": records, "count": len(records)}
+
+
 @app.get("/handoffs/{handoff_id}", tags=["Handoff"])
 async def get_handoff(handoff_id: str, principal: Principal = Depends(get_principal)):
     customer_identity(principal)
@@ -515,12 +877,14 @@ async def approve_action(action_id: str, req: ActionCommandRequest,
     """Approve an awaiting demo action; repeated approvals are idempotent."""
     if _action_service is None:
         raise HTTPException(503, "服务未就绪")
-    return _action_http_result(_action_service.approve(
+    result = _action_service.approve(
         action_id=action_id,
         user_id=req.user_id or "",
         principal=principal,
         request_id=req.request_id or str(uuid.uuid4()),
-    ))
+    )
+    _update_checkpoint_for_result(action_id, result)
+    return _action_http_result(result)
 
 
 @app.post("/actions/{action_id}/reject", response_model=ActionResult, tags=["Actions"])
@@ -530,12 +894,14 @@ async def reject_action(action_id: str, req: ActionCommandRequest,
     if _action_service is None:
         raise HTTPException(503, "服务未就绪")
     user_id = customer_identity(principal, req.user_id)
-    return _action_http_result(_action_service.reject(
+    result = _action_service.reject(
         action_id=action_id,
         user_id=user_id,
         principal=principal,
         request_id=req.request_id or str(uuid.uuid4()),
-    ))
+    )
+    _update_checkpoint_for_result(action_id, result)
+    return _action_http_result(result)
 
 
 @app.post("/actions/{action_id}/resume", response_model=ActionResult, tags=["Actions"])
@@ -545,12 +911,14 @@ async def resume_action(action_id: str, req: ActionCommandRequest,
     if _action_service is None:
         raise HTTPException(503, "服务未就绪")
     user_id = customer_identity(principal, req.user_id)
-    return _action_http_result(_action_service.resume(
+    result = _action_service.resume(
         action_id=action_id,
         user_id=user_id,
         principal=principal,
         request_id=req.request_id or str(uuid.uuid4()),
-    ))
+    )
+    _update_checkpoint_for_result(action_id, result)
+    return _action_http_result(result)
 
 
 @app.get("/actions/{action_id}", response_model=ActionResult, tags=["Actions"])
@@ -567,6 +935,66 @@ def _action_http_result(result: ActionResult) -> ActionResult:
     if result.error_code in statuses:
         raise HTTPException(statuses[result.error_code], "未找到可访问的动作" if statuses[result.error_code] == 404 else result.message)
     return result
+
+
+def _update_checkpoint_for_result(action_id: str, result: ActionResult) -> None:
+    if _checkpoint_service is None or result.action_id is None:
+        return
+    try:
+        _checkpoint_service.update_for_action(
+            result.action_id, result.status.value, result.error_code)
+    except Exception:
+        logger.warning("checkpoint_update_failed action_id=%s", action_id)
+
+
+@app.get("/checkpoints/{request_id}", response_model=ActionCheckpoint, tags=["Checkpoints"])
+async def get_checkpoint(request_id: str, principal: Principal = Depends(get_principal)):
+    """Read an owner-visible approval checkpoint; never exposes Memory or prompts."""
+    if _checkpoint_service is None:
+        raise HTTPException(503, "服务未就绪")
+    user_id = customer_identity(principal)
+    checkpoint = _checkpoint_service.get(request_id)
+    if checkpoint is None or checkpoint.user_id != user_id:
+        raise HTTPException(404, "检查点不存在")
+    observed: Dict[str, tuple[str, Optional[str]]] = {}
+    if _action_service is not None:
+        for item in checkpoint.actions:
+            result = _action_service.get(
+                item.action_id, user_id=user_id, principal=principal)
+            if result.action is not None:
+                observed[item.action_id] = (result.status.value, result.error_code)
+    return reconcile_checkpoint(checkpoint, observed)
+
+
+@app.post("/checkpoints/{request_id}/resume", response_model=CheckpointResumeResponse,
+          tags=["Checkpoints"])
+async def resume_checkpoint(request_id: str, principal: Principal = Depends(get_principal)):
+    """Resume a checkpoint after approval and report back to the original conversation.
+
+    Awaiting actions are not executed here; an independent reviewer must approve them.
+    APPROVED actions execute through ActionService.resume; EXECUTING actions are
+    reconciled from their persisted receipt or failed as execution_unknown.
+    """
+    if _checkpoint_service is None or _action_service is None:
+        raise HTTPException(503, "服务未就绪")
+    user_id = customer_identity(principal)
+    checkpoint = _checkpoint_service.get(request_id)
+    if checkpoint is None or checkpoint.user_id != user_id:
+        raise HTTPException(404, "检查点不存在")
+    resumer = CheckpointResumer(_checkpoint_service, _action_service, _memory)
+    outcome = await resumer.resume(
+        request_id, user_id=user_id, principal=principal)
+    if outcome is None:
+        raise HTTPException(404, "检查点不存在")
+    return CheckpointResumeResponse(
+        request_id=request_id,
+        conv_id=outcome.checkpoint.conv_id,
+        status=outcome.status,
+        response=outcome.response,
+        action_results=outcome.action_results,
+        memory_write_status=outcome.memory_write_status,
+        already_resumed=outcome.already_resumed,
+    )
 
 
 async def _build_knowledge_context(message: str, intent=None, top_k: int = 3) -> tuple[str, bool]:
@@ -652,6 +1080,123 @@ async def get_tool_trace(request_id: str):
     )
 
 
+# ── Trace 视图（H6-4）────────────────────────────────────────────────────────
+# 只读渲染已有 trace：不新增采集、不引入外部依赖，也不显示 prompt、模型正文或
+# 原始 Memory 内容。
+
+_TRACE_STYLE = """
+body{font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+margin:0;padding:24px;background:#0f1115;color:#e6e6e6}
+h1{font-size:18px;margin:0 0 16px}h2{font-size:14px;margin:0 0 6px}
+a{color:#7cc4ff;text-decoration:none}a:hover{text-decoration:underline}
+table{border-collapse:collapse;width:100%;margin-top:8px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #262b36;vertical-align:top}
+th{color:#9aa4b2;font-weight:500;font-size:12px;text-transform:uppercase}
+.meta{color:#9aa4b2;margin:0 0 16px}
+.step{border:1px solid #262b36;border-radius:8px;padding:12px 16px;margin:0 0 12px;
+background:#151922}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;background:#1d2532;
+color:#9aa4b2;font-size:12px;margin-left:8px}
+.warn{color:#ffb86b}code{background:#1d2532;padding:1px 5px;border-radius:4px}
+"""
+
+
+def _esc(value: Any) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def _trace_page(title: str, body: str) -> str:
+    return (f"<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+            f"<title>{_esc(title)}</title><style>{_TRACE_STYLE}</style></head>"
+            f"<body><h1>{_esc(title)}</h1>{body}</body></html>")
+
+
+def _render_trace_list(traces: List[Dict[str, Any]]) -> str:
+    if not traces:
+        return _trace_page("CartCare Trace", "<p class=\"meta\">当前没有可显示的请求。</p>")
+    rows = "".join(
+        "<tr>"
+        f"<td><a href=\"/trace/view?request_id={_esc(t.get('request_id'))}\">"
+        f"{_esc(t.get('request_id'))}</a></td>"
+        f"<td>{_esc(t.get('timestamp'))}</td>"
+        f"<td>{_esc(t.get('stop_reason'))}</td>"
+        f"<td>{_esc(t.get('latency_ms'))}</td>"
+        f"<td>{_esc(len(t.get('steps') or []))}</td>"
+        f"<td>{_esc(', '.join(t.get('tools_used') or []))}</td>"
+        "</tr>"
+        for t in traces
+    )
+    body = ("<p class=\"meta\">最近请求（按 request_id 查看按步轨迹）</p>"
+            "<table><thead><tr><th>request_id</th><th>时间</th><th>停止原因</th>"
+            "<th>延迟 ms</th><th>步数</th><th>工具</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table>")
+    return _trace_page("CartCare Trace", body)
+
+
+def _render_tools(tools: List[Dict[str, Any]]) -> str:
+    if not tools:
+        return "<p class=\"meta\">本步没有工具调用。</p>"
+    rows = "".join(
+        "<tr>"
+        f"<td>{_esc(t.get('tool_name'))}</td>"
+        f"<td>{_esc(t.get('risk_level'))}</td>"
+        f"<td><code>{_esc(json.dumps(t.get('parameter_summary') or {}, ensure_ascii=False))}</code></td>"
+        f"<td>{_esc(t.get('success'))}</td>"
+        f"<td>{_esc(t.get('error_code') or '')}</td>"
+        f"<td>{_esc(t.get('latency_ms'))}</td>"
+        f"<td>{_esc(t.get('attempts'))}</td>"
+        "</tr>"
+        for t in tools
+    )
+    return ("<table><thead><tr><th>工具</th><th>风险</th><th>参数摘要</th><th>成功</th>"
+            "<th>错误码</th><th>延迟 ms</th><th>尝试</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table>")
+
+
+def _render_step(step: Dict[str, Any]) -> str:
+    tags = [f"{step.get('latency_ms')} ms",
+            f"in {step.get('input_tokens')} / out {step.get('output_tokens')}"]
+    # Only the step that ended the turn carries a stop reason; intermediate steps
+    # legitimately have none, so do not label them "in progress" forever.
+    if step.get("stop_reason"):
+        tags.append(str(step["stop_reason"]))
+    tag_html = "".join(f"<span class=\"tag\">{_esc(tag)}</span>" for tag in tags)
+    return ("<section class=\"step\">"
+            f"<h2>step {_esc(step.get('step'))}{tag_html}</h2>"
+            f"{_render_tools(step.get('tools') or [])}"
+            "</section>")
+
+
+def _render_trace(trace: Dict[str, Any]) -> str:
+    steps = trace.get("steps") or []
+    cards = "".join(_render_step(step) for step in steps)
+    if not steps:
+        cards = "<p class=\"meta\">该请求没有记录到按步轨迹。</p>"
+    warning = ""
+    if trace.get("consistency_warnings"):
+        codes = [w.get("code") for w in trace["consistency_warnings"] if isinstance(w, dict)]
+        warning = f"<p class=\"warn\">一致性告警：{_esc(', '.join(str(c) for c in codes))}</p>"
+    meta = (f"<p class=\"meta\">request_id {_esc(trace.get('request_id'))} · "
+            f"停止原因 {_esc(trace.get('stop_reason'))} · "
+            f"总延迟 {_esc(trace.get('latency_ms'))} ms · "
+            f"步数 {_esc(trace.get('step_count') or len(steps))} · "
+            f"工具 {_esc(', '.join(trace.get('tools_used') or []) or '无')}</p>")
+    return _trace_page(f"CartCare Trace · {trace.get('request_id')}", meta + warning + cards)
+
+
+@app.get("/trace/view", dependencies=[Depends(require_admin)], include_in_schema=False)
+async def trace_view(request_id: Optional[str] = None):
+    """按步轨迹的只读视图：列表或单次请求的时间线。"""
+    if _orchestrator is None:
+        raise HTTPException(503, "服务未就绪")
+    if request_id:
+        trace = _orchestrator.get_tool_trace(request_id)
+        if trace is None:
+            raise HTTPException(404, "未找到该 request_id 的 trace")
+        return HTMLResponse(_render_trace(trace))
+    return HTMLResponse(_render_trace_list(_orchestrator.get_recent_tool_traces(limit=50)))
+
+
 @app.get("/trace/tools", response_model=RecentToolTracesResponse, dependencies=[Depends(require_admin)])
 async def list_recent_tool_traces(limit: int = 20):
     """查看最近 N 次请求的工具调用明细。"""
@@ -701,27 +1246,6 @@ class DocInput(BaseModel):
 class BatchDocInput(BaseModel):
     """批量文档导入请求体。"""
     documents: List[DocInput]
-
-
-class EvalIntentInput(BaseModel):
-    """意图识别评测用例。"""
-    message: str
-    expected_intent: str
-    context: Optional[Dict[str, Any]] = None
-
-
-class EvalDialogInput(BaseModel):
-    """对话质量评测用例。question 单轮，turns 多轮。"""
-    question: Optional[str] = None
-    turns: Optional[List[str]] = None
-    user_id: Optional[str] = None
-    conv_id: Optional[str] = None
-
-
-class EvalRunInput(BaseModel):
-    """评测请求。为空时使用内置默认用例。"""
-    intent_cases: Optional[List[EvalIntentInput]] = None
-    dialog_cases: Optional[List[EvalDialogInput]] = None
 
 
 @app.post("/knowledge/add", tags=["知识库"], dependencies=[Depends(require_admin)])
@@ -826,62 +1350,6 @@ async def knowledge_stats():
         raise HTTPException(503, "知识库未初始化")
     kb = tool.handler.__self__
     return {"total_chunks": await kb.doc_count_async()}
-
-
-@app.post("/eval/run", dependencies=[Depends(require_admin)])
-async def run_eval(body: Optional[EvalRunInput] = None):
-    """运行内置评测用例，返回评测报告。"""
-    if _evaluator is None:
-        raise HTTPException(503, "服务未就绪")
-    from evaluation.evaluator import DEFAULT_DIALOG_CASES, DEFAULT_INTENT_CASES, IntentTestCase
-
-    if body and body.intent_cases is not None:
-        intent_cases = [
-            IntentTestCase(
-                message=c.message,
-                expected_intent=c.expected_intent,
-                context=c.context,
-            )
-            for c in body.intent_cases
-        ]
-    else:
-        intent_cases = []
-
-    if body and body.dialog_cases is not None:
-        dialog_cases = [
-            c.model_dump(exclude_none=True)
-            for c in body.dialog_cases
-        ]
-    else:
-        dialog_cases = DEFAULT_DIALOG_CASES
-
-    from evaluation.runtime import EVALUATION_PRINCIPAL
-    if any(case.get("user_id") not in (None, "", EVALUATION_PRINCIPAL.customer_id)
-           for case in dialog_cases):
-        raise HTTPException(422, "评测只允许配置的模拟 fixture 身份 customer-1")
-
-    report = await _evaluator.run(
-        intent_cases=intent_cases,
-        dialog_cases=dialog_cases,
-    )
-    return {
-        "pass_rate":       report.pass_rate,
-        "total":           report.total,
-        "passed":          report.passed,
-        "avg_scores":      report.avg_scores,
-        "regressions":     report.regressions,
-        "recommendations": report.recommendations,
-        "results": [
-            {
-                "test_id": r.test_id,
-                "passed": r.passed,
-                "scores": r.scores,
-                "detail": r.detail,
-                "metadata": r.metadata,
-            }
-            for r in report.results
-        ],
-    }
 
 
 # ── 交互式 CLI ────────────────────────────────────────────────────────────────
