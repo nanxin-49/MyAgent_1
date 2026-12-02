@@ -71,6 +71,13 @@ _intent_label_store = None  # H6-2: analytics-only labels, never used for decisi
 # Disabled unless the launcher supplies a one-time ticket.
 
 
+_DEMO_PAGE_ROLES = {
+    "demo": ("customer-1", "customer-2"),
+    "console": ("reviewer",),
+    "trace": ("admin",),
+}
+
+
 def _demo_launch() -> Optional[Dict[str, Any]]:
     """Parsed launcher payload, or None when the server was not started by it."""
     raw = os.getenv("CARTCARE_DEMO_LAUNCH", "")
@@ -80,14 +87,31 @@ def _demo_launch() -> Optional[Dict[str, Any]]:
         payload = json.loads(raw)
     except ValueError:
         return None
-    ticket = payload.get("ticket")
+    if not isinstance(payload, dict):
+        return None
+    tickets = payload.get("tickets")
+    if tickets is None:
+        # Older launchers only grant the customer shell if they provide one ticket.
+        tickets = {"demo": payload.get("ticket")}
     tokens = payload.get("tokens")
-    if not isinstance(ticket, str) or len(ticket) < 32 or not isinstance(tokens, dict):
+    if (not isinstance(tickets, dict) or not tickets or not set(tickets) <= _DEMO_PAGE_ROLES.keys()
+            or not all(isinstance(value, str) and value.isascii() and len(value) >= 32 for value in tickets.values())
+            or len(set(tickets.values())) != len(tickets) or not isinstance(tokens, dict)):
         return None
     required = {"customer-1", "customer-2", "reviewer", "admin"}
     if not required <= set(tokens) or not all(isinstance(v, str) and v for v in tokens.values()):
         return None
-    return {"ticket": ticket, "tokens": tokens}
+    launch = {"tickets": tickets, "tokens": tokens}
+    config = payload.get("config")
+    if isinstance(config, dict):
+        run_id = config.get("run_id")
+        if (config.get("mode") in {"scripted", "real"}
+            and config.get("scenario_version") == "cartcare-demo-v2"
+            and isinstance(run_id, str) and len(run_id) == 32
+            and all(c in "0123456789abcdef" for c in run_id)):
+            launch["config"] = {"mode": config["mode"], "run_id": run_id,
+                                "scenario_version": "cartcare-demo-v2"}
+    return launch
 
 
 def _anthropic_cfg() -> Dict[str, Any]:
@@ -288,41 +312,42 @@ _DEMO = pathlib.Path(_ROOT) / "demo" / "static"
 app.mount("/demo-assets", StaticFiles(directory=_DEMO), name="demo-assets")
 
 
-def _demo_page(filename: str, ticket: Optional[str]):
-    """Serve a demo page, inlining credentials when the launcher's ticket matches.
-
-    The fragment and cookies both proved unreliable in at least one browser setup
-    (fragments dropped by the opener, cookies not persisted), while a query string
-    always arrives. So the ticket travels in ``?t=`` and the tokens are written into
-    the HTML body of that one response — no browser state required.
-    """
+def _demo_page(filename: str, ticket: Optional[str], page_kind: str):
+    """Serve the shell, adding only this page's credentials for its launch ticket."""
     path = _DEMO / filename
     launch = _demo_launch()
-    if launch is None or not ticket or not hmac.compare_digest(ticket, launch["ticket"]):
+    expected = launch["tickets"].get(page_kind) if launch else None
+    if not expected or not ticket or not ticket.isascii() or not hmac.compare_digest(ticket, expected):
         return FileResponse(path)
     page = path.read_text(encoding="utf-8")
     # ``</`` inside a JSON string would close the script element early.
-    payload = json.dumps(launch["tokens"], ensure_ascii=False).replace("</", "<\\/")
+    tokens = {role: launch["tokens"][role] for role in _DEMO_PAGE_ROLES[page_kind]}
+    payload = json.dumps(tokens, ensure_ascii=False).replace("</", "<\\/")
+    config_script = ""
+    if "config" in launch:
+        config_script = "window.__CARTCARE_DEMO_CONFIG__ = " + json.dumps(launch["config"]) + ";"
     script = ("<script>window.__CARTCARE_DEMO_CREDENTIALS__ = "
-              f"{payload};</script>\n</head>")
+              f"{payload};{config_script}</script>\n</head>")
     return HTMLResponse(page.replace("</head>", script, 1),
-                        headers={"Cache-Control": "no-store"})
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 @app.get("/demo", include_in_schema=False)
 async def demo_ui(t: Optional[str] = None):
     """Customer side of the demo."""
-    return _demo_page("index.html", t)
+    return _demo_page("index.html", t, "demo")
 
 
 @app.get("/console", include_in_schema=False)
 async def console_ui(t: Optional[str] = None):
-    """Merchant side: approval queue, traces and knowledge status.
+    """Merchant shell for the scoped queue and existing review endpoints."""
+    return _demo_page("console.html", t, "console")
 
-    Read/write goes through the existing APIs only — this page never implements
-    policy and never executes an action itself.
-    """
-    return _demo_page("console.html", t)
+
+@app.get("/dev/trace", include_in_schema=False)
+async def developer_trace_ui(t: Optional[str] = None):
+    """Developer shell. All data is fetched through existing admin-only APIs."""
+    return _demo_page("trace.html", t, "trace")
 
 
 # ── 请求/响应模型 ─────────────────────────────────────────────────────────────
@@ -422,6 +447,10 @@ def render_rag_citations(response: str, citations: List[Dict[str, Any]]) -> str:
 class ActionCommandRequest(BaseModel):
     user_id: Optional[str] = None
     request_id: Optional[str] = None
+
+
+class ActionRejectRequest(ActionCommandRequest):
+    reason: Optional[str] = Field(default=None, max_length=500)
 
 
 class ToolTraceResponse(BaseModel):
@@ -888,17 +917,18 @@ async def approve_action(action_id: str, req: ActionCommandRequest,
 
 
 @app.post("/actions/{action_id}/reject", response_model=ActionResult, tags=["Actions"])
-async def reject_action(action_id: str, req: ActionCommandRequest,
+async def reject_action(action_id: str, req: ActionRejectRequest,
                         principal: Principal = Depends(get_principal)):
-    """Reject an awaiting demo action; rejection is terminal."""
+    """Scoped reviewer rejection or owner withdrawal; both are terminal."""
     if _action_service is None:
         raise HTTPException(503, "服务未就绪")
-    user_id = customer_identity(principal, req.user_id)
+    user_id = (req.user_id or "") if "reviewer" in principal.roles else customer_identity(principal, req.user_id)
     result = _action_service.reject(
         action_id=action_id,
         user_id=user_id,
         principal=principal,
         request_id=req.request_id or str(uuid.uuid4()),
+        reason=req.reason,
     )
     _update_checkpoint_for_result(action_id, result)
     return _action_http_result(result)

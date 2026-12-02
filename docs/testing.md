@@ -21,11 +21,19 @@ Python 固定 3.12；Node 固定 24，无 npm 依赖和构建步骤。pytest 从
 | 幂等 / 检查点 / 恢复 | `test_h4_1_checkpoints.py`、`test_h4_2_crash_recovery.py`、`test_refund_read_write_consistency.py` |
 | 输出一致性 / 注入 / 范围 | `test_h3_4_output_consistency.py`、`test_h6_2_adversarial.py`、`test_h6_2_content_guard.py` |
 | API / 启动 / SSE / Trace / 队列 | `test_evaluation_runtime_isolation.py`、`test_h6_4_chat_stream.py`、`test_h6_4_trace_view.py`、`test_h7_1_listing.py` |
-| 两端 UI / 启动器 | `demo_ui.test.cjs`、`console_ui.test.cjs`、`test_demo_ui.py`、`test_start_demo_launcher.py` |
+| 两端 UI / 启动器 | `demo_ui.test.cjs`、`console_ui.test.cjs`、`test_demo_ui.py`、`test_start_demo_launcher.py`、`test_demo_launcher_injection.py`、`test_scripted_demo.py` |
 | MCP 核心接口 / 独立表面 | `test_h6_1_mcp_bridge.py`、`test_h6_1_mcp_surface.py` |
 | 无实验依赖 | `test_mainline_independence.py` |
 
 所有 Python 文件在 `tests/` 下；辅助模型/状态位于 `tests/support/`，必要输入位于 `tests/fixtures/`。任务号命名仅作兼容，不要求恢复历史实验目录。
+
+## 可重复的本机业务演示
+
+`uv run python scripts/start_demo.py --open-console` 默认使用 scripted SDK、实际 Redis/Chroma 与主线业务实现。无需 `.env` 或模型密钥；默认创建专属容器，正常退出清理。选择 11 个预设场景可检查回执与现有 Trace，审批场景可在商家端审核后回用户端恢复。详细启动、隔离与重置语义见 [运行说明](operations.md)。
+
+`test_scripted_demo.py` 验证脚本与 fixture 匹配、业务门控和服务所有权清理。Node 测试覆盖场景过滤、身份与会话隔离、草稿恢复、SSE 和错误反馈、业务卡片与 Checkpoint 恢复、商家审批和拒绝，以及开发者 Trace 的状态对照和授权。scripted 政策场景使用正式政策文本构造固定检索查询，用于检查检索和引用链路。
+
+真实模型须显式 `--mode real`。桌面验收覆盖 1280×800 和 1440×900 的客户、商家与开发者工作区。CI 运行 Python 和 Node 回归。浏览器联调使用单独启动的隔离实例，验证审批、拒绝、恢复以及 Trace 管理员权限。
 
 ## 真实服务（opt-in）
 

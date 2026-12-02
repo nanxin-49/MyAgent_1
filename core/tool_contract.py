@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Mapping
 
+from core.model_observation import ModelAccountingError
+
 
 class RiskLevel(str, Enum):
     READ = "read"
@@ -283,6 +285,8 @@ async def execute_tool(contract: Any, params: Any, handler: Callable[[], Any],
                                        error="执行超时", attempts=attempt, validated_input=validated,
                                        timeout_s=effective_timeout,
                                        suggested_action=suggested_action_for("timeout", "timeout"))
+        except ModelAccountingError:
+            raise
         except Exception as exc:
             code = str(getattr(exc, "code", "execution_failure"))
             result = ToolExecutionResult(False, error_code=code, error_type="execution",

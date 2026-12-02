@@ -22,14 +22,30 @@ def test_demo_static_smoke():
     assert http.get('/demo').status_code == 200
     assert 'CartCare' in http.get('/demo').text
     assert 'id="stream-mode"' in http.get('/demo').text
+    page = http.get('/demo').text
+    for element in ('conversation-list', 'conversation-picker', 'choose-customer-1',
+                    'choose-customer-2', 'current-user', 'send-message', 'business-context',
+                    'scenario-picker'):
+        assert f'id="{element}"' in page
+    assert '<body class="customer-page">' in page
+    assert '<details class="advanced-debug">' in page
+    assert 'id="user-id" readonly' in page
+    assert 'id="conv-id" readonly' in page
+    assert 'id="reviewer-token"' not in page and 'id="admin-token"' not in page
     assert http.get('/demo-assets/app/core.js').status_code == 200
     assert http.get('/demo-assets/app/customer.js').status_code == 200
     assert http.get('/demo-assets/app/console.js').status_code == 200
     console = http.get('/console')
     assert console.status_code == 200
     assert '商家端控制台' in console.text
-    for tab in ('tab-overview', 'tab-approvals', 'tab-traces', 'tab-knowledge'):
+    for tab in ('tab-overview', 'tab-approvals', 'tab-history', 'tab-handoffs'):
         assert f'id="{tab}"' in console.text
+    assert 'id="admin-token"' not in console.text
+    developer = http.get('/dev/trace')
+    assert developer.status_code == 200
+    for node in ('traces', 'request-search', 'trace-detail', 'admin-token'):
+        assert f'id="{node}"' in developer.text
+    assert http.get('/demo-assets/app/trace.js').status_code == 200
     assert http.get('/demo-assets/style.css').status_code == 200
     scenarios = http.get('/demo-assets/scenarios.json').json()
     assert len(scenarios) == 10

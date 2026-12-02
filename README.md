@@ -10,13 +10,16 @@ CartCare 将模型工具调用与确定性业务控制接成同一条链路：�
 
 ```bash
 uv sync --locked --dev
-# 用户自行从 .env.example 配置模型；不要提交 .env
 uv run python scripts/start_demo.py --open-console
 ```
 
-启动器生成当天业务 fixture 与临时身份，启动 Redis/Chroma 和 API，打印用户端 `/demo` 与商家端 `/console` 链接。链接包含演示凭据，仅供本机使用。Ctrl+C 停止 API；依赖容器保留。完整环境配置、PowerShell、已有容器与无浏览器运行方式见 [运行与部署](docs/operations.md)。
+默认是无密钥的 **scripted 模式**。预设脚本生成模型工具请求，再由实际 Agent Runtime、Provider、Policy、Redis 与 Chroma 执行。此模式用于验证应用链路。用户端从五组演示场景选择预设输入。
+
+启动器生成当天业务 fixture 与临时身份，创建本次专属 Redis/Chroma，并打印客户 `/demo`、商家 `/console` 和开发者 `/dev/trace` 的独立链接。链接包含各页面的临时权限，仅供本机使用。Ctrl+C 停止 API 并清理本次专属容器和网络。真实模型需要显式传 `--mode real` 并自行配置。 [运行与部署](docs/operations.md)
 
 ## 可观察的业务链路
+
+按场景操作与核对结果见 [Demo 演示指南](docs/demo.md)。
 
 - 单个 Support Agent 按需调用工具；有轮次、步数、token、超时与循环限制。
 - RAG 只提供相对稳定的政策知识，带版本、状态与引用；使用外部 Chroma HTTP。

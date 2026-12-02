@@ -3,78 +3,81 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CartCare · 客服演示</title>
-<link rel="stylesheet" href="/demo-assets/style.css">
-<script defer src="/demo-assets/app/core.js"></script>
-<script defer src="/demo-assets/app/customer.js"></script>
+<meta name="referrer" content="no-referrer">
+<title>CartCare · 客服中心</title>
+<link rel="stylesheet" href="/demo-assets/style.css?v=desktop-1">
+<script defer src="/demo-assets/app/core.js?v=desktop-1"></script>
+<script defer src="/demo-assets/app/customer.js?v=desktop-1"></script>
 </head>
-<body>
+<body class="customer-page">
 <header class="topbar">
-  <div class="brand">CartCare<span>电商客服 Agent 演示</span></div>
-  <div class="topbar-right">
-    <label class="field-inline">身份
-      <select id="identity"><option value="">手动输入</option></select>
-    </label>
-    <span id="status" role="status" aria-live="polite" class="status">就绪</span>
-  </div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">C</span><div>CartCare <small>客服中心</small></div></div>
+  <span id="demo-mode" class="mode-pill" role="status">模拟业务</span>
 </header>
-
-<main class="layout">
-  <section class="chat" aria-label="对话">
-    <div id="turns" class="turns" aria-live="polite">
-      <div class="empty" id="empty-state">
-        <h2>从一个真实诉求开始</h2>
-        <p>右侧选一个场景，或直接输入，例如「为订单 ORD-DEMO-APPROVAL 提交 800 元退款」。</p>
-        <p class="meta">回答里的动作状态只来自 ActionService 回执；审批前不会显示「已完成」。</p>
-      </div>
+<main class="customer-layout">
+  <aside class="conversation-sidebar" aria-label="会话与身份">
+    <label class="field-label">当前身份<select id="identity"><option value="">选择演示身份</option></select></label>
+    <button type="button" id="new-conversation" class="btn primary new-chat"><span aria-hidden="true">＋</span> 新建对话</button>
+    <h2 class="rail-label">对话记录</h2>
+    <nav id="conversation-list" class="conversation-list" aria-label="选择对话"></nav>
+    <details class="advanced-debug">
+      <summary>连接设置</summary>
+      <p id="credential-source" class="meta">启动器链接会加载临时身份。</p>
+      <label>客户编号<input id="user-id" readonly></label>
+      <label>会话编号<input id="conv-id" readonly></label>
+      <details id="manual-credentials">
+        <summary>手动连接客户身份</summary>
+        <label>当前客户凭据<input id="customer-token" type="password" autocomplete="off"></label>
+      </details>
+      <label class="switch"><input id="stream-mode" type="checkbox" checked>显示处理进度</label>
+    </details>
+  </aside>
+  <section class="chat-workspace" aria-label="客服聊天">
+    <header class="workspace-header">
+      <span class="avatar" aria-hidden="true">C</span>
+      <div class="header-copy"><h1 id="conversation-title">CartCare 智能客服</h1><p id="current-user">在线客服</p></div>
+      <span id="status" role="status" class="status">请选择身份开始</span>
+    </header>
+    <div id="chat-scroll" class="chat-scroll">
+      <section id="empty-state" class="chat-welcome">
+        <span class="welcome-mark" aria-hidden="true">✦</span>
+        <h2>今天想解决什么问题？</h2>
+        <p>查询订单和物流，了解退款进度，或请客服协助处理售后。</p>
+        <button type="button" id="start-first" class="btn primary">开始新对话</button>
+      </section>
+      <div id="turns" class="turns" aria-live="polite"></div>
+      <div id="stream-progress" class="chat-progress" role="status" hidden></div>
     </div>
-    <div id="stream-progress" class="panel progress" hidden></div>
     <form id="chat-form" class="composer" autocomplete="off">
-      <label class="sr-only" for="message">用户输入</label>
-      <textarea id="message" rows="2" required
-                placeholder="例如：帮我查一下订单 ORD-DEMO-REFUND 的状态"></textarea>
-      <div class="composer-bar">
-        <div class="fields">
-          <label>Demo user_id<input id="user-id" value="customer-1" required></label>
-          <label>会话 conv_id<input id="conv-id" placeholder="留空新建"></label>
-        </div>
-        <div class="composer-actions">
-          <label class="switch"><input id="stream-mode" type="checkbox" checked> 流式进度</label>
-          <button type="button" id="new-conversation" class="btn ghost">新会话</button>
-          <button type="submit" class="btn primary">发送</button>
+      <div class="composer-box">
+        <label class="sr-only" for="message">输入消息</label>
+        <textarea id="message" rows="2" required disabled placeholder="先选择身份，再开始对话"></textarea>
+        <div class="composer-bar">
+          <button type="button" id="open-scenarios" class="btn subtle">▦ 演示场景</button>
+          <button type="submit" id="send-message" class="btn primary" disabled>发送 <span aria-hidden="true">↑</span></button>
         </div>
       </div>
+      <p id="composer-hint" class="meta">商城、退款及人工交接均为模拟业务。</p>
     </form>
   </section>
-
-  <aside class="side">
-    <section class="panel">
-      <div class="panel-head"><h2>场景</h2></div>
-      <div id="scenarios" class="chips"></div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-head"><h2>凭据</h2></div>
-      <p id="credential-source" class="meta">未收到启动脚本注入的凭据，请手动粘贴。</p>
-      <details id="manual-credentials" class="manual">
-        <summary>手动填写 token</summary>
-        <label>客户 Bearer token<input id="customer-token" type="password" autocomplete="off"></label>
-        <label>Reviewer Bearer token<input id="reviewer-token" type="password" autocomplete="off"></label>
-        <label>Admin Bearer token<input id="admin-token" type="password" autocomplete="off"></label>
-      </details>
-      <p class="meta">身份只来自服务端 Principal；客户 token 必须与 user_id 匹配。</p>
-    </section>
-
-    <section class="panel">
-      <div class="panel-head"><h2>链接</h2></div>
-      <p class="links">
-        <a href="/trace/view" target="_blank" rel="noopener">轨迹视图</a>
-        <a href="/docs" target="_blank" rel="noopener">API 文档</a>
-        <a href="/health" target="_blank" rel="noopener">健康检查</a>
-      </p>
-      <p class="meta">演示身份 + 内存业务后端，未接真实商城或支付。</p>
-    </section>
+  <aside class="context-sidebar" aria-label="业务详情">
+    <header class="context-header"><h2>业务详情</h2><p>当前对话</p></header>
+    <div id="business-context" class="context-content"></div>
   </aside>
 </main>
+<dialog id="conversation-picker" aria-labelledby="picker-title">
+  <h2 id="picker-title">以哪个身份开始对话？</h2>
+  <p class="meta">每段对话会保留自己的客户身份和消息。</p>
+  <div class="picker-grid">
+    <button type="button" id="choose-customer-1" class="btn identity-choice">演示用户 A<span>订单、售后与人工协助</span></button>
+    <button type="button" id="choose-customer-2" class="btn identity-choice">演示用户 B<span>独立的客户会话</span></button>
+  </div>
+  <div class="dialog-actions"><button type="button" id="cancel-conversation" class="btn">取消</button></div>
+</dialog>
+<dialog id="scenario-picker" aria-labelledby="scenario-title">
+  <div class="dialog-title"><div><h2 id="scenario-title">演示场景</h2><p class="meta">选择场景将示例填入当前对话。</p></div>
+  <button type="button" id="close-scenarios" class="btn icon-btn" aria-label="关闭演示场景">×</button></div>
+  <div id="scenarios" class="scenario-groups"></div>
+</dialog>
 </body>
 </html>

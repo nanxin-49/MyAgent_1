@@ -36,6 +36,9 @@ def checkpoint_receipt(results: list[ActionResult]) -> str:
         elif result.status is ActionStatus.REJECTED:
             lines.append(f"{kind}请求已被拒绝，未执行。原因代码："
                          f"{result.error_code or 'unknown'}。动作编号：{action_id}。")
+            if action is not None and action.rejection_reason:
+                actor = "商家审核拒绝" if action.reviewed_by else "客户撤回申请"
+                lines[-1] += f" {actor}：{action.rejection_reason}。"
         elif result.status is ActionStatus.FAILED:
             lines.append(f"{kind}请求处理失败，不能视为已执行。错误代码："
                          f"{result.error_code or 'unknown'}。动作编号：{action_id}。")
