@@ -183,6 +183,33 @@ def test_chat_creates_checkpoint_for_awaiting_action(monkeypatch):
     assert body["action_results"][0]["status"] == "awaiting_approval"
 
 
+def test_merchant_reject_checkpoint_resume_retains_reason_without_execution(monkeypatch):
+    service, backend, action = awaiting_refund()
+    checkpoints = CheckpointService(InMemoryCheckpointStore())
+    checkpoints.record_result(result_with(action_payload(action)), conv_id='conv-reject', user_id='customer-1')
+    monkeypatch.setattr(main, '_action_service', service)
+    monkeypatch.setattr(main, '_checkpoint_service', checkpoints)
+    memory = RecordingMemory()
+    monkeypatch.setattr(main, '_memory', memory)
+    owner = TestClient(main.app, headers={'Authorization': 'Bearer test-customer-1'})
+    reviewer = TestClient(main.app, headers={'Authorization': 'Bearer test-reviewer'})
+    path = f'/actions/{action.action_id}/reject'
+    invalid = reviewer.post(path, json={'reason': 'x' * 501})
+    assert invalid.status_code == 422
+    assert owner.get('/checkpoints/req-h41').json()['status'] == 'awaiting_approval'
+    rejected = reviewer.post(path, json={'reason': '材料不完整'})
+    assert rejected.status_code == 200
+    assert rejected.json()['status'] == 'rejected'
+    assert owner.get('/checkpoints/req-h41').json()['status'] == 'rejected'
+    for _ in range(2):
+        result = owner.post('/checkpoints/req-h41/resume').json()
+        assert result['status'] == 'rejected'
+        assert result['action_results'][0]['action']['rejection_reason'] == '材料不完整'
+        assert '材料不完整' in result['response']
+    assert len(memory.writes) == 1
+    assert backend.calls == []
+
+
 def test_memory_failure_keeps_checkpoint_resumable(monkeypatch):
     class BrokenMemory(RecordingMemory):
         async def add_message(self, *args, **kwargs):

@@ -5,6 +5,9 @@
 (function (root) {
   "use strict";
   const CartCare = root.CartCare || {};
+  const injectedConfig = root.window && root.window.__CARTCARE_DEMO_CONFIG__;
+  const config = injectedConfig && ["scripted", "real"].includes(injectedConfig.mode) &&
+    injectedConfig.scenario_version === "cartcare-demo-v2" ? injectedConfig : null;
 
   // ── DOM ──────────────────────────────────────────────────────────────────
   function el(tag, text, cls) {
@@ -171,5 +174,9 @@
     decodeCredentials, applyCredentials, applyWindowCredentials,
     applyFragmentCredentials, fillIdentityOptions,
   };
+  CartCare.demoConfig = config;
+  const modeNote = root.document.getElementById("demo-mode");
+  if (modeNote && config) modeNote.textContent = config.mode === "scripted"
+    ? "脚本模型演示 · 无真实模型请求" : "真实模型模式 · 由用户配置";
   root.CartCare = CartCare;
 })(typeof globalThis !== "undefined" ? globalThis : this);

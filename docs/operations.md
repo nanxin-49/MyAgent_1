@@ -2,23 +2,41 @@
 
 ## 一键本机 Demo
 
-需要 Python 3.12、uv、Docker。模型采用 Anthropic 兼容协议，示例模板为 deepseek-flash；模型是否可用由服务商与用户配置决定。
-
-用户自行从 `.env.example` 准备本机 `.env`，填写自己的 `ANTHROPIC_API_KEY`、`ANTHROPIC_MODEL`、`ANTHROPIC_BASE_URL`；不要提交或在日志/报告中输出凭据。Agent 验证任务不得读取本机 `.env`，应使用隔离合成配置。
+需要 Python 3.12、uv、Docker。默认 `--mode scripted` 不需要模型配置，也不读取 `.env`。脚本 SDK 只提供预设工具请求与中性文本；实际工具、Provider、Policy/HITL、Memory、Checkpoint 与 RAG 仍走主线实现。SDK 不替业务层制造成功回执，不代表模型质量。
 
 ```bash
 uv sync --locked --dev --python 3.12
 uv run python scripts/start_demo.py --open-console
 ```
 
-PowerShell 命令相同；也可双击 `scripts/start_demo.cmd`。启动器会：启动 Redis/Chroma → 生成当天 fixture → 签发临时身份 → 启动回环 API → 等待 `/ready` → 打开页面。它打印的链接包含本次 Demo 凭据，不要分享。
+PowerShell 命令相同；也可双击 `scripts/start_demo.cmd`。默认启动器会：创建 UUID 标识的专属 Redis/Chroma 容器与网络（回环随机端口、无共享卷）→ 在忽略的 `data/demo/<run_id>/` 生成当天 fixture → 签发临时身份 → 启动回环 API → 等待 `/ready` → 打开页面。它打印的链接包含本次 Demo 凭据，不要分享。
+
+用户端点击“新对话”，选择演示用户 A（customer-1）或 B（customer-2）。每个对话固定用户，凭据自动匹配；左侧可切换对话并恢复消息、草稿和进度。当前用户可用的示例显示在输入框上方，选择示例不另开会话；scripted 模式输入只读，real 模式允许自由输入。用户 ID、会话编号与手动凭据放在默认折叠的“高级调试”，身份仍由服务端验证。
+
+对话列表只存在当前页面内存，刷新后清空，不把聊天记录或 token 存入 localStorage。新会话不重置订单、不撤销动作；重新启动默认专属实例才重置业务。发送期间禁止切换/新建及重复发送；失败保留消息和错误，不自动重试。等待审批时到商家端处理，再回用户端“查看进展”或“恢复处理”；恢复待审批请求会调用既有 Checkpoint 接口，将结果写回原会话。详细 Trace 和原始回执默认折叠，Provider 查询结果及实际动作状态直接显示。
+
+场景、工具请求和 fixture 同源于 `demo/static/scenarios-v2.json`；11 个场景使用独立写订单，涵盖政策引用、订单、物流、库存澄清、退款、审批、规则拒绝、取消、归属保护、转人工和复合售后。归属保护场景位于用户 B 下。旧 `scenarios.json` 与 H5-3 fixture 保留兼容，不用于新启动器。
+
+Ctrl+C 会先停止 API，再删除拥有匹配 run_id 标签的专属容器和网络；已有 Compose 服务不受影响。本次 fixture 与日志保留在忽略的 `data/demo/<run_id>/`、`logs/demo-<run_id>.log`。强制结束进程或 Docker 故障可能阻止清理，需核对精确名称及所有权标签后人工处理，不执行全局 prune 或 `down -v`。
 
 ```bash
-# 依赖已经由用户管理时，跳过容器启动；只打印链接，不打开浏览器
-uv run python scripts/start_demo.py --no-docker --no-browser --port 8010
+# 默认模式，只打印链接，不打开浏览器
+uv run python scripts/start_demo.py --no-browser --port 8010
+# 自行准备的专属、空闲 Redis/Chroma；不会探测或清理这些服务
+uv run python scripts/start_demo.py --no-docker --redis-url redis://127.0.0.1:16380/0 --chroma-port 18002 --no-browser
 ```
 
-Ctrl+C 停止本次 API，依赖容器和数据保留。先停止旧 API 或选空闲端口；不要强制终止不属于本任务的进程。
+scripted 模式的 `--no-docker` 必须显式指定回环 `--redis-url` 与 `--chroma-port`，可选 `--chroma-host`；不能指向已有业务环境。动作/检查点前缀独立，但 Memory 与知识集合仍要求专属服务。子进程屏蔽继承的模型/业务配置，并拒绝凭据文件和非指定回环连接；不会在依赖失败时回退到真实模型或共享服务。已有 API 占用端口时明确失败，用户另选端口。
+
+### 显式真实模型模式
+
+用户自行从 `.env.example` 准备本机 `.env`，配置 `ANTHROPIC_API_KEY`、`ANTHROPIC_MODEL`、`ANTHROPIC_BASE_URL`，再执行：
+
+```bash
+uv run python scripts/start_demo.py --mode real --open-console
+```
+
+模型采用 Anthropic 兼容协议，是否可用由服务商与配置决定。real 模式允许自由输入，沿用本机配置与 Redis 探测；默认启动 Compose Redis/Chroma，`--no-docker` 可跳过。Ctrl+C 仅停止 API，保留用户管理的服务和数据。此命令会产生真实模型调用；Agent 仍须另获授权和预算，不能因命令列在文档里自动调用。不要提交、打印或在报告里输出凭据。
 
 ## 手工启动
 
@@ -48,7 +66,7 @@ $env:PROMETHEUS_PORT='0'
 uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-上面的 Redis 密码仅为 Compose 模板默认值，必须与用户自己的实例一致。不要通过重置已有数据卷来解决认证错误。`demo.prepare` 生成通用场景 fixture；启动器使用 `demo.prepare_h5_3` 的退款/审批演示 fixture，两者都有独立回归保护。
+上面的 Redis 密码仅为 Compose 模板默认值，必须与用户自己的实例一致。不要通过重置已有数据卷来解决认证错误。`demo.prepare` 生成通用场景 fixture；新启动器使用 `demo.scenarios_v2.prepare` 生成匹配 v2 场景的 fixture。手工启动不会注入匹配模式/版本；页面会提示使用启动器加载预设，用户仍可自行配置身份并输入。
 
 ## Docker 部署
 
@@ -78,6 +96,7 @@ Compose 包含 API、Redis、Chroma、Prometheus 和 nginx；生产镜像只复�
 | `CARTCARE_BUSINESS_FIXTURE` | 模拟业务输入；未设置时使用 providers fixture |
 | `CARTCARE_AUTH_MODE`、`APP_ENV`、`API_HOST` | AuthAdapter 模式与回环 Demo 约束 |
 | `CARTCARE_DEMO_CREDENTIALS` | 服务端临时 Bearer 身份映射；不写入版本库 |
+| `CARTCARE_DEMO_MODE`、`CARTCARE_DEMO_LAUNCH` | 启动器内部模式与一次性票据/页面元数据；不要复制到公共配置或日志 |
 | `CARTCARE_SKILLS_DIR`、`CARTCARE_SKILLS_MAX_PROMPT_CHARS` | 指导材料与总预算 |
 | `CARTCARE_TOOL_TRACE_MAX`、`PROMETHEUS_PORT` | Trace 容量与可选监控端口；0 关闭独立端口 |
 | `CARTCARE_ACTION_PREFIX`、`CARTCARE_CHECKPOINT_PREFIX` | 隔离动作/检查点命名空间 |
@@ -100,8 +119,8 @@ uv run python -m mcp.seed_demo_knowledge
 
 ## 常见问题
 
-- Agent shell 的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` 可能覆盖本机配置。启动器会移除这两项继承值；不要在报告里打印完整环境。
-- Redis 认证失败：核对用户选择的实际实例、端口和凭据；启动器有本机端口/凭据探测，不通过清库修复。
+- scripted 模式清除继承的模型/业务配置，不读取 `.env`。real 模式会移除 Agent shell 的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` 继承值，使用用户本机配置；不要在报告里打印完整环境。
+- Redis 认证失败：核对实际实例、端口和凭据；只有 real 模式沿用本机端口/凭据探测，scripted 不自动选择共享实例，不通过清库修复。
 - Windows 6379/6380 被排除：选未占用端口，例如 16379，并同步 REDIS_URL。
 - Docker Hub 元数据/鉴权超时：基础镜像未下载，不能声称应用镜像已构建。修复用户网络后重试；保持 Python 3.12，不为绕过网络换到其他运行版本。
 - 固定网络 172.28.0.0/16 与已有网络重叠：先辨明归属，不自动删除其他网络或数据卷。

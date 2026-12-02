@@ -22,7 +22,7 @@ CartCare 是自研 Harness 与一个电商客服 Agent。商城、支付、退�
 | 身份 | 服务端 Principal；默认拒绝，本机启动器签发回环临时身份 |
 | 工具缓存 | pytest `.pytest_cache/`；uv 默认缓存；旧 cash 忽略文件不自动清理 |
 
-`.env` 与凭据不读、不打印、不提交；变量名看 `.env.example`。Agent 验证使用独立空目录与合成环境，屏蔽 dotenv 和真实模型请求。启动器会主动移除 Agent shell 注入的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`；用户自行启动时仍须核对环境。
+`.env` 与凭据不读、不打印、不提交；变量名看 `.env.example`。启动器默认 scripted，无模型密钥、不读 `.env`、使用本次专属 Redis/Chroma；只在显式 `--mode real` 时沿用用户本机模型配置。配置与清理语义见 [运行说明](docs/operations.md)。
 
 ## 目录职责
 
@@ -37,6 +37,7 @@ CartCare 是自研 Harness 与一个电商客服 Agent。商城、支付、退�
 | `memory/` | Redis 工作记忆/摘要、Chroma 长期记录与确定性记忆策略 |
 | `monitor/` | 运行观测；单 Agent 路由指标为 N/A |
 | `demo/`、`scripts/` | 零构建两端页面、本机启动、动态 fixture、临时身份和预检 |
+| `demo/scenarios_v2.py`、`demo/scripted_client.py`、`demo/scripted_runtime.py`、`demo/isolated_services.py` | v2 场景/fixture 同源、脚本 SDK、安全启动与专属依赖；生产 uvicorn 不安装脚本 SDK |
 | `mcp_server/` | 官方 MCP SDK 独立 uv 项目、独立 venv/锁；通过 HTTP 窄桥调应用 |
 | `skills/` | 启动时加载的解释/参数收集指导，不代替事实、Policy 或审批 |
 | `tests/` | 主线回归；辅助模型/状态在 support，最小输入在 fixtures |
@@ -67,7 +68,7 @@ git diff --check
 uv run python scripts/start_demo.py --open-console
 ```
 
-Demo 命令供用户显式启动，会生成 fixture、临时凭据并可能调用真实模型；Agent 不因命令列在此处而获得模型授权。真实 Redis/Chroma 测试 opt-in，隔离环境要求见 [测试说明](docs/testing.md)。MCP 必须在 `mcp_server` 目录运行，不能在主 venv 安装官方 `mcp`。
+Demo 命令默认生成 fixture、临时凭据并运行脚本模型；正常退出清理本次专属容器和网络，保留忽略的 fixture/日志。真实模型只有显式 `--mode real` 才启用；Agent 不因命令列在此处而获得模型授权。真实 Redis/Chroma 测试 opt-in，隔离要求见 [测试说明](docs/testing.md)。MCP 必须在 `mcp_server` 目录运行，不能在主 venv 安装官方 `mcp`。
 
 ## 历史与维护记录
 

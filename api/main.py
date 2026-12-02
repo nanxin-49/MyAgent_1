@@ -87,7 +87,17 @@ def _demo_launch() -> Optional[Dict[str, Any]]:
     required = {"customer-1", "customer-2", "reviewer", "admin"}
     if not required <= set(tokens) or not all(isinstance(v, str) and v for v in tokens.values()):
         return None
-    return {"ticket": ticket, "tokens": tokens}
+    launch = {"ticket": ticket, "tokens": tokens}
+    config = payload.get("config")
+    if isinstance(config, dict):
+        run_id = config.get("run_id")
+        if (config.get("mode") in {"scripted", "real"}
+            and config.get("scenario_version") == "cartcare-demo-v2"
+            and isinstance(run_id, str) and len(run_id) == 32
+            and all(c in "0123456789abcdef" for c in run_id)):
+            launch["config"] = {"mode": config["mode"], "run_id": run_id,
+                                "scenario_version": "cartcare-demo-v2"}
+    return launch
 
 
 def _anthropic_cfg() -> Dict[str, Any]:
@@ -303,8 +313,11 @@ def _demo_page(filename: str, ticket: Optional[str]):
     page = path.read_text(encoding="utf-8")
     # ``</`` inside a JSON string would close the script element early.
     payload = json.dumps(launch["tokens"], ensure_ascii=False).replace("</", "<\\/")
+    config_script = ""
+    if "config" in launch:
+        config_script = "window.__CARTCARE_DEMO_CONFIG__ = " + json.dumps(launch["config"]) + ";"
     script = ("<script>window.__CARTCARE_DEMO_CREDENTIALS__ = "
-              f"{payload};</script>\n</head>")
+              f"{payload};{config_script}</script>\n</head>")
     return HTMLResponse(page.replace("</head>", script, 1),
                         headers={"Cache-Control": "no-store"})
 
@@ -422,6 +435,10 @@ def render_rag_citations(response: str, citations: List[Dict[str, Any]]) -> str:
 class ActionCommandRequest(BaseModel):
     user_id: Optional[str] = None
     request_id: Optional[str] = None
+
+
+class ActionRejectRequest(ActionCommandRequest):
+    reason: Optional[str] = Field(default=None, max_length=500)
 
 
 class ToolTraceResponse(BaseModel):
@@ -888,17 +905,18 @@ async def approve_action(action_id: str, req: ActionCommandRequest,
 
 
 @app.post("/actions/{action_id}/reject", response_model=ActionResult, tags=["Actions"])
-async def reject_action(action_id: str, req: ActionCommandRequest,
+async def reject_action(action_id: str, req: ActionRejectRequest,
                         principal: Principal = Depends(get_principal)):
-    """Reject an awaiting demo action; rejection is terminal."""
+    """Scoped reviewer rejection or owner withdrawal; both are terminal."""
     if _action_service is None:
         raise HTTPException(503, "服务未就绪")
-    user_id = customer_identity(principal, req.user_id)
+    user_id = (req.user_id or "") if "reviewer" in principal.roles else customer_identity(principal, req.user_id)
     result = _action_service.reject(
         action_id=action_id,
         user_id=user_id,
         principal=principal,
         request_id=req.request_id or str(uuid.uuid4()),
+        reason=req.reason,
     )
     _update_checkpoint_for_result(action_id, result)
     return _action_http_result(result)

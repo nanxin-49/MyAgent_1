@@ -115,6 +115,85 @@ body.busy .status{color:var(--accent)}
 .meta{font-size:12.5px;color:var(--ink-3)}
 .error{color:var(--err);font-size:13px}
 
+/* Customer conversations. Scoped so merchant console layout stays unchanged. */
+.customer-page{background:#fff}
+.customer-page [hidden]{display:none!important}
+.customer-page .topbar{height:62px;background:#fff;padding:14px 26px}
+.customer-page .brand span{letter-spacing:0;color:var(--ink-2)}
+.mode-pill{font-size:12px;color:var(--accent);background:var(--accent-soft);padding:5px 11px;border-radius:999px}
+.customer-layout{display:grid;grid-template-columns:254px minmax(0,1fr);height:calc(100dvh - 62px);max-width:1440px;margin:auto;border-inline:1px solid var(--line)}
+.conversation-sidebar{background:#f6f8f7;border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:14px;min-height:0;min-width:0}
+.new-chat{width:100%;text-align:left}
+.sidebar-heading{font-size:12px;color:var(--ink-3);padding:4px 10px}
+.conversation-list{display:flex;flex-direction:column;gap:6px;flex:1;overflow:auto;min-height:30px}
+.conversation-item{display:flex;flex-direction:column;gap:4px;flex-shrink:0;width:100%;text-align:left;min-width:0;padding:11px 12px;background:transparent;border:1px solid transparent;border-radius:10px;cursor:pointer;color:var(--ink);font:inherit}
+.conversation-item strong{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.conversation-item:hover{background:#edf2ef}
+.conversation-item.selected{background:#e3efea;border-color:#c7ded4}
+.conversation-user{font-size:11px;color:var(--ink-2)}
+.sidebar-note{font-size:11px;line-height:1.6;color:var(--ink-3);padding:0 8px;margin:0}
+.advanced-debug{font-size:12px;padding:10px 8px;border-top:1px solid var(--line);overflow:auto;max-height:42vh;flex-shrink:0}
+.advanced-debug summary{cursor:pointer;color:var(--ink-2)}
+.advanced-debug label{display:flex;flex-direction:column;gap:4px;margin:10px 0;color:var(--ink-2)}
+.advanced-debug input,.advanced-debug select{min-width:0;width:100%;font:inherit;border:1px solid var(--line);border-radius:6px;padding:6px;background:#fff}
+.advanced-debug .switch{flex-direction:row}.advanced-debug input[type=checkbox]{width:auto}
+.chat-workspace{display:flex;flex-direction:column;min-width:0;min-height:0}
+.conversation-header{padding:21px 30px;border-bottom:1px solid #edf1ef;display:flex;align-items:center;justify-content:space-between;gap:18px}
+.conversation-header h1{font-size:18px;margin-top:4px;overflow-wrap:anywhere}
+.eyebrow{font-size:12px;color:var(--ink-3)}
+.customer-page .status{font-size:12px;min-width:0;max-width:230px;overflow-wrap:anywhere}
+.chat-scroll{flex:1;overflow:auto;min-height:0;padding:26px 30px}
+.chat-welcome{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:300px;height:100%;text-align:center;color:var(--ink-2)}
+.chat-welcome h2{font-size:24px;color:var(--ink);font-weight:600}.chat-welcome p{max-width:38ch;font-size:13px}
+.welcome-symbol{display:grid;place-items:center;width:48px;height:48px;margin-bottom:8px;background:var(--accent-soft);color:var(--accent);font-size:25px;border-radius:16px;font-weight:700}
+.customer-page .turns{max-width:800px;margin:auto;gap:30px}
+.customer-page .turn{padding:0;box-shadow:none;border:0;background:transparent;gap:18px}
+.customer-page .bubble.user p{font-size:14px;background:#e5f1eb;padding:12px 16px;max-width:86%}
+.customer-page .speaker{font-size:12px;font-weight:650;color:var(--accent)}
+.customer-page .answer{background:transparent;padding:0;font-size:14px;line-height:1.85}
+.customer-page .bubble.agent{max-width:94%}
+.customer-page .turn-grid{grid-template-columns:1fr;max-width:560px;gap:10px}
+.customer-page .action{background:#fafcfb;padding:12px;border-color:#e0e9e4}
+.customer-page .action-head strong{font-size:13px}
+.customer-page .action .toolbar .btn{font-size:12px;padding:6px 10px}
+.customer-page .panel.evidence{padding:8px 0;background:transparent;border:0}
+.customer-page .panel.evidence>summary{font-size:12px;color:var(--ink-3);font-weight:400}
+.customer-page .citations{font-size:12px;background:#fafcfb}
+.customer-page .composer{position:static;width:calc(100% - 60px);max-width:800px;margin:0 auto 20px;padding:12px 14px;box-shadow:0 3px 20px rgba(16,38,48,.04);gap:8px}
+.customer-page .composer textarea{border:0;padding:8px 0;background:transparent;min-height:52px;resize:vertical;max-height:180px}
+.customer-page .composer textarea:focus{outline:none}
+.customer-page .composer:focus-within{border-color:#72a995}
+.customer-page .composer-bar{align-items:center;flex-wrap:nowrap}
+.customer-page .composer-bar .btn{flex-shrink:0;font-size:13px}
+.customer-page .chips{gap:6px;max-height:78px;overflow:auto}
+.customer-page .chip{font:12px var(--font);padding:5px 9px;background:#f5f8f6}
+.chat-progress{max-width:800px;margin:16px auto 0;font-size:12px;color:var(--ink-2)}
+.chat-progress summary{font-size:11px;color:var(--ink-3);cursor:pointer}
+.progress-brief:before{content:'●';margin-right:8px;color:#3f8b70;font-size:9px}
+.handoff-note{font-size:13px;color:var(--accent);background:var(--accent-soft);padding:10px;border-radius:8px}
+.business-facts{font-size:13px;border-left:3px solid #b9d8c8;padding:4px 12px;background:#f8fbf9;border-radius:0 8px 8px 0;max-width:450px}
+.conversation-picker{width:min(470px,calc(100% - 32px));border:1px solid var(--line);border-radius:18px;padding:26px;box-shadow:var(--shadow);color:var(--ink)}
+.conversation-picker::backdrop{background:rgba(18,36,44,.25);backdrop-filter:blur(2px)}
+.conversation-picker h2{font-size:19px}
+.user-choices{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
+.user-choice{display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left;padding:16px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;font:inherit;color:var(--ink)}
+.user-choice:hover{border-color:var(--accent);background:#f7faf8}.user-choice strong{font-size:14px}.user-choice>span:last-child{font-size:12px;color:var(--ink-2)}
+.avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#deeee5;color:#216248;font-weight:650}.avatar.secondary{background:#e9edf9;color:#536f9d}
+.customer-page button:focus-visible,.customer-page summary:focus-visible,.customer-page select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:700px){
+  .customer-page .topbar{padding:12px 16px}.customer-page .brand span{display:none}.mode-pill{font-size:10px}
+  .customer-layout{grid-template-columns:1fr;height:auto;min-height:calc(100dvh - 62px)}
+  .conversation-sidebar{padding:12px;display:grid;grid-template-columns:100px minmax(0,1fr);gap:8px;border-right:0;border-bottom:1px solid var(--line)}
+  .sidebar-heading{display:none}.new-chat{align-self:start;padding:10px 8px;font-size:13px}
+  .conversation-list{flex-direction:row;min-height:0;overflow:auto}.conversation-item{width:150px;padding:6px 10px}
+  .sidebar-note{grid-column:1/-1;padding:0;font-size:10px}.advanced-debug{grid-column:1/-1;max-height:220px;padding:6px 0 0}
+  .chat-workspace{min-height:68dvh}.conversation-header{padding:14px 16px;align-items:flex-start;gap:8px}.conversation-header h1{font-size:16px}
+  .customer-page .status{max-width:115px;font-size:10px}.chat-scroll{padding:20px 16px;overflow:visible}.chat-welcome{min-height:260px}
+  .chat-welcome h2{font-size:20px}.customer-page .composer{width:calc(100% - 24px);margin-bottom:12px}.customer-page .composer .meta{font-size:10px}
+  .customer-page .bubble.agent{max-width:100%}.customer-page .bubble.user p{max-width:92%}.customer-page .chips{max-height:96px}
+}
+@media(prefers-reduced-motion:reduce){.customer-page *{scroll-behavior:auto!important}}
+
 /* ── merchant console ─────────────────────────────────────────────────────── */
 .tabs{display:flex;gap:4px;flex-wrap:wrap}
 .tab{border:1px solid transparent;background:transparent;color:var(--ink-2);

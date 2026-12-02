@@ -49,6 +49,8 @@ class PendingAction(BaseModel):
     execution_attempted_at: datetime | None = None
     execution_result: dict[str, Any] | None = None
     reviewed_by: str | None = None
+    rejected_by: str | None = None
+    rejection_reason: str | None = None
     requested_by: str | None = None
 
 

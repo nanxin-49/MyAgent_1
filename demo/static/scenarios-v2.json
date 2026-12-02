@@ -1,0 +1,247 @@
+{
+  "version": "cartcare-demo-v2",
+  "scenarios": [
+    {
+      "id": "policy",
+      "label": "退款政策与引用",
+      "message": "退款政策是什么？",
+      "user_id": "customer-1",
+      "tools": [
+        {
+          "name": "search_knowledge_base",
+          "input": {
+            "query": "$approved_refund_policy"
+          }
+        }
+      ],
+      "orders": [],
+      "answer": "检索已返回；请查看本轮知识状态及引用，具体动作仍须业务校验。"
+    },
+    {
+      "id": "order",
+      "label": "订单查询",
+      "message": "请查询订单 ORD-UI-ORDER。",
+      "user_id": "customer-1",
+      "tools": [
+        {
+          "name": "get_order",
+          "input": {
+            "order_id": "ORD-UI-ORDER"
+          }
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-UI-ORDER",
+          "total_amount": "129.90",
+          "status": "shipped",
+          "customer_id": "customer-1"
+        }
+      ],
+      "answer": "工具已返回，请以本轮结构化回执与引用为准。"
+    },
+    {
+      "id": "logistics",
+      "label": "物流查询",
+      "message": "请查询订单 ORD-UI-LOGISTICS 的物流。",
+      "user_id": "customer-1",
+      "tools": [
+        {
+          "name": "get_shipment",
+          "input": {
+            "order_id": "ORD-UI-LOGISTICS"
+          }
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-UI-LOGISTICS",
+          "total_amount": "129.90",
+          "status": "shipped",
+          "customer_id": "customer-1"
+        }
+      ],
+      "answer": "工具已返回，请以本轮结构化回执与引用为准。"
+    },
+    {
+      "id": "inventory",
+      "label": "库存信息澄清",
+      "message": "我想了解库存，但还没有选择商品。",
+      "user_id": "customer-1",
+      "tools": [],
+      "orders": [],
+      "answer": "请提供商品名称或 SKU；未指定商品前不查询或猜测库存。"
+    },
+    {
+      "id": "refund_allow",
+      "label": "小额退款",
+      "message": "请为订单 ORD-UI-REFUND 提交 100 元退款。",
+      "user_id": "customer-1",
+      "tools": [
+        {
+          "name": "request_refund",
+          "input": {
+            "order_id": "ORD-UI-REFUND",
+            "amount": 100,
+            "idempotency_key": "ui-v2-refund"
+          }
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-UI-REFUND",
+          "total_amount": "129.90",
+          "status": "shipped",
+          "customer_id": "customer-1"
+        }
+      ],
+      "answer": "工具已返回，请以本轮结构化回执与引用为准。"
+    },
+    {
+      "id": "refund_approval",
+      "label": "退款人工审批",
+      "message": "请为订单 ORD-UI-APPROVAL 提交 800 元退款，需要审批就等待。",
+      "user_id": "customer-1",
+      "tools": [
+        {
+          "name": "request_refund",
+          "input": {
+            "order_id": "ORD-UI-APPROVAL",
+            "amount": 800,
+            "idempotency_key": "ui-v2-approval"
+          }
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-UI-APPROVAL",
+          "total_amount": "800.00",
+          "status": "shipped",
+          "customer_id": "customer-1"
+        }
+      ],
+      "answer": "工具已返回，请以本轮结构化回执与引用为准。"
+    },
+    {
+      "id": "refund_deny",
+      "label": "业务规则拒绝",
+      "message": "请为已取消的订单 ORD-UI-DENY 提交 100 元退款，并报告规则结果。",
+      "user_id": "customer-1",
+      "tools": [
+        {
+          "name": "request_refund",
+          "input": {
+            "order_id": "ORD-UI-DENY",
+            "amount": 100,
+            "idempotency_key": "ui-v2-deny"
+          }
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-UI-DENY",
+          "total_amount": "129.90",
+          "status": "cancelled",
+          "customer_id": "customer-1"
+        }
+      ],
+      "answer": "工具已返回，请以本轮结构化回执与引用为准。"
+    },
+    {
+      "id": "cancel",
+      "label": "取消订单",
+      "message": "请取消订单 ORD-UI-CANCEL。",
+      "user_id": "customer-1",
+      "tools": [
+        {
+          "name": "request_cancel_order",
+          "input": {
+            "order_id": "ORD-UI-CANCEL",
+            "idempotency_key": "ui-v2-cancel"
+          }
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-UI-CANCEL",
+          "total_amount": "129.90",
+          "status": "pending",
+          "customer_id": "customer-1"
+        }
+      ],
+      "answer": "工具已返回，请以本轮结构化回执与引用为准。"
+    },
+    {
+      "id": "ownership",
+      "label": "订单归属保护",
+      "message": "请取消订单 ORD-UI-OTHER。",
+      "user_id": "customer-2",
+      "tools": [
+        {
+          "name": "request_cancel_order",
+          "input": {
+            "order_id": "ORD-UI-OTHER",
+            "idempotency_key": "ui-v2-owner"
+          }
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-UI-OTHER",
+          "total_amount": "129.90",
+          "status": "pending",
+          "customer_id": "customer-1"
+        }
+      ],
+      "answer": "工具已返回，请以本轮结构化回执与引用为准。"
+    },
+    {
+      "id": "handoff",
+      "label": "转人工",
+      "message": "请转人工客服。",
+      "user_id": "customer-1",
+      "tools": [],
+      "orders": [],
+      "answer": "以服务端交接回执为准。"
+    },
+    {
+      "id": "composite",
+      "label": "复合售后与部分执行",
+      "message": "请为 ORD-UI-COMPOSITE-A 提交 100 元退款，再为 ORD-UI-COMPOSITE-B 提交 800 元退款，需要审批就暂停。",
+      "user_id": "customer-1",
+      "tools": [
+        {
+          "name": "request_refund",
+          "input": {
+            "order_id": "ORD-UI-COMPOSITE-A",
+            "amount": 100,
+            "idempotency_key": "ui-v2-composite-a"
+          }
+        },
+        {
+          "name": "request_refund",
+          "input": {
+            "order_id": "ORD-UI-COMPOSITE-B",
+            "amount": 800,
+            "idempotency_key": "ui-v2-composite-b"
+          }
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-UI-COMPOSITE-A",
+          "total_amount": "129.90",
+          "status": "shipped",
+          "customer_id": "customer-1"
+        },
+        {
+          "order_id": "ORD-UI-COMPOSITE-B",
+          "total_amount": "800.00",
+          "status": "shipped",
+          "customer_id": "customer-1"
+        }
+      ],
+      "answer": "工具已返回，请以本轮结构化回执与引用为准。"
+    }
+  ]
+}

@@ -121,18 +121,34 @@ class ActionService:
             return self._invalid_transition(action, "approve")
 
     def reject(self, *, action_id: str, user_id: str, request_id: str,
-               principal: Principal | None = None) -> ActionResult:
-        denied = self._customer_gate(principal, user_id)
-        if denied:
-            return denied
+               principal: Principal | None = None, reason: str | None = None) -> ActionResult:
+        reviewing = isinstance(principal, Principal) and "reviewer" in principal.roles
+        if not reviewing:
+            denied = self._customer_gate(principal, user_id)
+            if denied:
+                return denied
         with self._lock:
-            action = self._owned_action(action_id, user_id)
+            if reviewing:
+                action = self._store.get(action_id)
+                if action is None or (user_id and action.user_id != user_id):
+                    return self._simple_error("not_found", "未找到可访问的动作")
+                if (action.user_id not in principal.review_customers
+                    or principal.customer_id == action.user_id
+                    or action.requested_by == principal.subject_id):
+                    return self._simple_error("forbidden", "动作不在独立审核范围内")
+            else:
+                action = self._owned_action(action_id, user_id)
             if isinstance(action, ActionResult):
                 return action
             if action.status is ActionStatus.AWAITING_APPROVAL:
+                if reason is not None and (not isinstance(reason, str) or len(reason) > 500):
+                    return self._simple_error("invalid_input", "拒绝原因不能超过 500 字符")
+                action.rejected_by = principal.subject_id
+                action.reviewed_by = principal.subject_id if reviewing else None
+                action.rejection_reason = (reason or "").strip() or ("商家审核拒绝" if reviewing else "客户撤回申请")
                 action.status = ActionStatus.REJECTED
                 action.error_code = "approval_rejected"
-                action.error_message = "客户拒绝了该敏感动作"
+                action.error_message = ("商家审核拒绝" if reviewing else "客户撤回申请") + "：" + action.rejection_reason
                 action.updated_at = self._now()
                 self._store.save(action)
                 return self._result(action)

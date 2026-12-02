@@ -30,6 +30,26 @@ def verified_api(monkeypatch):
     return TestClient(main.app)
 
 
+@pytest.mark.parametrize('actor,expected', [('reviewer', 200), ('outsider', 403),
+    ('self-reviewer', 403), ('same-subject', 403), ('admin', 403), ('other', 403)])
+def test_rejection_preserves_reviewer_scope_and_customer_ownership(verified_api, monkeypatch, actor, expected):
+    service, backend = make_service(total='800')
+    pending = service.request_refund(order_id='ORD-1001', user_id='customer-1',
+        request_id='reject-scope', amount='600', principal=customer())
+    monkeypatch.setattr(main, '_action_service', service)
+    response = verified_api.post(f'/actions/{pending.action_id}/reject',
+        headers={'Authorization': 'Bearer ' + actor},
+        json={'user_id': 'customer-1', 'reason': '材料不完整'})
+    assert response.status_code == expected
+    stored = service.get(action_id=pending.action_id, user_id='customer-1', principal=customer())
+    assert stored.status.value == ('rejected' if expected == 200 else 'awaiting_approval')
+    if expected == 200:
+        assert response.json()['action']['reviewed_by'] == 'review-subject'
+        assert response.json()['action']['rejection_reason'] == '材料不完整'
+        assert '商家' in response.json()['message']
+    assert backend.calls == []
+
+
 @pytest.mark.parametrize("claim", ["customer-2", "anonymous"])
 def test_n02_verified_identity_rejects_body_spoof_before_memory(verified_api, monkeypatch, claim):
     memory = EmptyMemory()

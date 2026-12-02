@@ -124,6 +124,67 @@ test('approval row calls the existing endpoint and then refetches the queue', as
   assert.equal(listCalls, 2);
 });
 
+test('merchant rejection uses reviewer credentials and refetches actual queue state', async () => {
+  let lists = 0;
+  const b = consoleBrowser([
+    ['/monitor', async () => MONITOR],
+    ['/actions/act-1/reject', async () => ({status: 'rejected', action_id: 'act-1'})],
+    ['/actions?', async () => {lists += 1; return ACTIONS;}],
+  ]);
+  b.ids['reviewer-token'].value = 'reviewer-credential';
+  await new Promise(resolve => setImmediate(resolve));
+  b.ids['tab-approvals'].events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  b.all.find(e => e.getAttribute('data-action') === 'reject').events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  const post = b.requests.find(r => r.url === '/actions/act-1/reject');
+  assert.equal(post.method, 'POST');
+  assert.equal(post.headers.Authorization, 'Bearer reviewer-credential');
+  assert.equal(post.body.user_id, 'customer-1');
+  assert.equal(post.body.request_id, 'req-1');
+  assert.equal(lists, 2);
+});
+
+test('merchant rejection sends the entered reason using reviewer credentials', async () => {
+  const b = consoleBrowser([
+    ['/monitor', async () => MONITOR],
+    ['/actions/act-1/reject', async () => ({status: 'rejected'})],
+    ['/actions?', async () => ACTIONS],
+  ]);
+  b.ids['reviewer-token'].value = 'reviewer-credential';
+  await new Promise(resolve => setImmediate(resolve));
+  b.ids['tab-approvals'].events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  const reason = b.all.find(e => e.getAttribute('aria-label') === '拒绝原因 ORD-DEMO-APPROVAL');
+  assert.ok(reason);
+  reason.value = '材料不完整';
+  b.all.find(e => e.getAttribute('data-action') === 'reject').events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  const post = b.requests.find(r => r.url.endsWith('/reject'));
+  assert.equal(post.body.reason, '材料不完整');
+  assert.equal(post.headers.Authorization, 'Bearer reviewer-credential');
+});
+
+test('failed reviewer command remains visible after refreshing the queue', async () => {
+  let lists = 0;
+  const b = consoleBrowser([
+    ['/monitor', async () => MONITOR],
+    ['/actions/act-1/reject', async () => {throw new Error('HTTP 403: customer identity required');}],
+    ['/actions?', async () => {lists += 1; return ACTIONS;}],
+  ]);
+  await new Promise(resolve => setImmediate(resolve));
+  b.ids['tab-approvals'].events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  b.all.find(e => e.getAttribute('data-action') === 'reject').events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lists, 2);
+  assert.match(text(b.ids.status), /HTTP 403/);
+  assert.ok(text(b.ids.approvals).includes('等待审批'));
+});
+
 test('trace list opens a per-step timeline', async () => {
   const trace = {found: true, trace: {request_id: 'req-1', stop_reason: 'completed',
     latency_ms: 900, tools_used: ['get_order'], steps: [

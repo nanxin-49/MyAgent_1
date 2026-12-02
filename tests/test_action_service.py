@@ -102,6 +102,44 @@ def test_reject_is_terminal_and_never_executes():
     assert backend.calls == []
 
 
+def test_merchant_rejection_is_terminal_and_distinct_from_customer_withdrawal():
+    service, backend = make_service(total='800')
+    pending = service.request_refund(order_id='ORD-1001', user_id='customer-1',
+        request_id='merchant-reject', amount='600', principal=customer())
+    rejected = service.reject(action_id=pending.action_id, user_id='', request_id='reject',
+        principal=reviewer(), reason='材料不完整')
+    assert rejected.status is ActionStatus.REJECTED
+    assert rejected.action.reviewed_by == reviewer().subject_id
+    assert rejected.action.rejected_by == reviewer().subject_id
+    assert rejected.action.rejection_reason == '材料不完整'
+    for operation, actor in [(service.reject, reviewer()), (service.approve, reviewer()),
+                             (service.resume, customer())]:
+        again = operation(action_id=pending.action_id, user_id='customer-1',
+            request_id='again', principal=actor)
+        assert again.status is ActionStatus.REJECTED and again.reused
+        assert again.action.rejection_reason == '材料不完整'
+    assert backend.calls == []
+
+
+def test_customer_withdrawal_and_completed_action_rejection_preserve_audit():
+    service, backend = make_service(total='800')
+    pending = service.request_refund(order_id='ORD-1001', user_id='customer-1',
+        request_id='withdraw', amount='600', principal=customer())
+    withdrawn = service.reject(action_id=pending.action_id, user_id='customer-1',
+        request_id='withdraw', principal=customer())
+    assert withdrawn.action.reviewed_by is None
+    assert withdrawn.action.rejected_by == customer().subject_id
+    assert '客户撤回' in withdrawn.message
+    assert backend.calls == []
+    service, backend = make_service()
+    done = service.request_refund(order_id='ORD-1001', user_id='customer-1',
+        request_id='done', principal=customer())
+    result = service.reject(action_id=done.action_id, user_id='customer-1',
+        request_id='too-late', principal=reviewer(), reason='不能撤销')
+    assert result.status is ActionStatus.COMPLETED and result.reused
+    assert result.action.rejected_by is None and len(backend.calls) == 1
+
+
 def test_policy_deny_cannot_be_bypassed_by_approval_or_resume():
     service, backend = make_service(refunds=False, status="shipped")
     denied = service.request_cancel(

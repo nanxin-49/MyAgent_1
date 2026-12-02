@@ -22,6 +22,14 @@ def test_demo_static_smoke():
     assert http.get('/demo').status_code == 200
     assert 'CartCare' in http.get('/demo').text
     assert 'id="stream-mode"' in http.get('/demo').text
+    page = http.get('/demo').text
+    for element in ('conversation-list', 'conversation-picker', 'choose-customer-1',
+                    'choose-customer-2', 'current-user', 'send-message'):
+        assert f'id="{element}"' in page
+    assert '<body class="customer-page">' in page
+    assert '<details class="advanced-debug">' in page
+    assert 'id="user-id" readonly' in page
+    assert 'id="conv-id" readonly' in page
     assert http.get('/demo-assets/app/core.js').status_code == 200
     assert http.get('/demo-assets/app/customer.js').status_code == 200
     assert http.get('/demo-assets/app/console.js').status_code == 200

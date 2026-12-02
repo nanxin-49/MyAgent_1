@@ -1,18 +1,10 @@
-"""One-command local demo: containers, fixture, credentials, API, browser.
+"""Local demo. Default scripted mode has no model keys or shared service state.
 
-    uv run python scripts/start_demo.py
+    uv run python scripts/start_demo.py --open-console
+    uv run python scripts/start_demo.py --mode real --open-console
 
-What it does, in order:
-
-1. starts the ``redis`` / ``chromadb`` compose services (skip with ``--no-docker``);
-2. regenerates the H5-3 demo fixture so the 7x24h refund windows are fresh;
-3. mints ephemeral loopback Demo Auth credentials (printed once, never stored);
-4. launches uvicorn with a server-owned identity on 127.0.0.1;
-5. waits for ``/ready`` and opens ``/demo``;
-6. shuts the server down on Ctrl+C.
-
-The browser page asks for the three tokens; paste them from this terminal. Tokens
-are ephemeral and only valid for this process.
+Scripted mode owns disposable loopback Redis/Chroma and removes them on exit.
+Real mode retains the user's explicitly configured model/service environment.
 """
 from __future__ import annotations
 
@@ -32,7 +24,7 @@ if str(ROOT) not in sys.path:
 import httpx
 
 from demo.local_env import compose_host_port, server_env
-from demo.prepare_h5_3 import DEFAULT_FIXTURE, DEFAULT_SCENARIOS, prepare as prepare_fixture
+from demo.scenarios_v2 import VERSION, prepare as prepare_fixture
 from demo.print_credentials import credentials as make_credentials
 
 
@@ -88,9 +80,9 @@ def write_fixture(fixture: Path, scenarios: Path) -> None:
     fixture.parent.mkdir(parents=True, exist_ok=True)
     scenarios.parent.mkdir(parents=True, exist_ok=True)
     fixture.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    scenarios.write_text(json.dumps(scenario_list, ensure_ascii=False, indent=2) + "\n",
+    scenarios.write_text(json.dumps({"version": VERSION, "scenarios": scenario_list}, ensure_ascii=False, indent=2) + "\n",
                          encoding="utf-8")
-    say(f"      {fixture.relative_to(ROOT)}")
+    say(f"      fixture 已生成（{len(scenario_list)} 个匹配场景）")
 
 
 def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
@@ -119,7 +111,7 @@ def wait_ready(base: str, proc: subprocess.Popen, timeout_s: float = 120) -> boo
         if proc.poll() is not None:
             return False
         try:
-            if httpx.get(f"{base}/ready", timeout=3).status_code == 200:
+            if httpx.get(f"{base}/ready", timeout=3, trust_env=False).status_code == 200:
                 return proc.poll() is None      # the responder may have died on bind
         except httpx.HTTPError:
             pass
@@ -135,114 +127,141 @@ def log_tail(path: Path, lines: int = 6) -> list[str]:
     return [line for line in content if line.strip()][-lines:]
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("scripted", "real"), default="scripted")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--no-docker", action="store_true", help="do not touch containers")
-    parser.add_argument("--no-browser", action="store_true", help="do not open a browser")
-    parser.add_argument("--open-console", action="store_true",
-                        help="also open the merchant console /console")
-    parser.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
-    parser.add_argument("--scenarios", type=Path, default=DEFAULT_SCENARIOS)
-    args = parser.parse_args()
+    parser.add_argument("--no-docker", action="store_true", help="use explicitly selected services")
+    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--open-console", action="store_true")
+    parser.add_argument("--fixture", type=Path, help="new output file; existing files are never overwritten")
+    parser.add_argument("--scenarios", type=Path, help="new scenario output file")
+    parser.add_argument("--redis-url", help="explicit loopback Redis URL for scripted --no-docker")
+    parser.add_argument("--chroma-host", default=None)
+    parser.add_argument("--chroma-port", type=int)
+    return parser
 
+
+def build_launch_env(args, fixture, identities, tokens, ticket, run_id, *, redis_url=None, chroma_port=None):
+    config = {"mode": args.mode, "scenario_version": VERSION, "run_id": run_id}
+    extra = {"CARTCARE_ACTION_PREFIX": "ui-" + run_id + "-actions",
+             "CARTCARE_CHECKPOINT_PREFIX": "ui-" + run_id + "-checkpoints",
+             "CARTCARE_DEMO_MODE": args.mode,
+             "CARTCARE_DEMO_LAUNCH": json.dumps({"ticket": ticket, "tokens": tokens, "config": config})}
+    if args.mode == "scripted":
+        from demo.scripted_runtime import clean_environment
+        env = clean_environment()
+        env.update({"APP_ENV": "development", "API_HOST": "127.0.0.1", "CARTCARE_AUTH_MODE": "demo",
+                    "CARTCARE_DEMO_CREDENTIALS": json.dumps(identities),
+                    "CARTCARE_BUSINESS_FIXTURE": str(fixture.resolve()),
+                    "REDIS_URL": redis_url, "CHROMA_HOST": args.chroma_host or "127.0.0.1",
+                    "CHROMA_PORT": str(chroma_port), "PROMETHEUS_PORT": "0", "CARTCARE_INTENT_LABELS": "0",
+                    "ANTHROPIC_API_KEY": "scripted-no-real-key", "ANTHROPIC_MODEL": "cartcare-scripted-v2",
+                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:1", **extra})
+        return env
+    env = server_env(fixture, identities, redis_url=redis_url, extra=extra)
+    if args.chroma_host:
+        env["CHROMA_HOST"] = args.chroma_host
+    if chroma_port:
+        env["CHROMA_PORT"] = str(chroma_port)
+    return env
+
+
+def main() -> int:
+    from contextlib import ExitStack
+    import uuid
+    parser = build_parser()
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("port must be between 1 and 65535")
+    if args.mode == "scripted" and args.no_docker and not (args.redis_url and args.chroma_port):
+        parser.error("scripted --no-docker requires --redis-url and --chroma-port; shared services are never auto-detected")
+    if args.mode == "scripted":
+        import ipaddress
+        from urllib.parse import urlsplit
+        for host in (urlsplit(args.redis_url).hostname if args.redis_url else "127.0.0.1",
+                     args.chroma_host or "127.0.0.1"):
+            try:
+                if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
+                    raise ValueError()
+            except ValueError:
+                parser.error("scripted storage must use explicit loopback endpoints")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-
     base = f"http://127.0.0.1:{args.port}"
-    say("CartCare 本地演示")
     if port_in_use(args.port):
-        say(f"端口 {args.port} 已被占用——多半是上一次的启动还在跑。")
-        say("先停掉它（Ctrl+C 或关掉那个终端），或者换一个端口：")
-        say(f"    uv run python scripts/start_demo.py --port {next_free_port(args.port + 1)}")
+        say(f"端口 {args.port} 已被占用；请选择 --port {next_free_port(args.port + 1)}")
         return 2
-    ensure_containers(args.no_docker)
-    write_fixture(args.fixture, args.scenarios)
-
-    say("[3/5] 生成一次性 Demo 凭据")
-    tokens, identities = make_credentials()
-    say("      不写入磁盘，进程退出即失效")
-
-    say("[4/5] 启动 API")
-    ticket = launch_ticket()
-    env = server_env(args.fixture, identities,
-                     extra={"CARTCARE_ACTION_PREFIX": "demo-local-actions",
-                            "CARTCARE_CHECKPOINT_PREFIX": "demo-local-checkpoints",
-                            "CARTCARE_DEMO_LAUNCH": json.dumps({"ticket": ticket,
-                                                                "tokens": tokens})})
-    log = ROOT / "logs" / f"start_demo-{time.strftime('%Y%m%d-%H%M%S')}.log"
-    log.parent.mkdir(parents=True, exist_ok=True)
-    log_handle = log.open("w", encoding="utf-8", buffering=1)
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "api.main:app",
-         "--host", "127.0.0.1", "--port", str(args.port), "--log-level", "info"],
-        cwd=str(ROOT), env=env, stdout=log_handle, stderr=subprocess.STDOUT)
-
+    run_id = uuid.uuid4().hex
+    directory = ROOT / "data" / "demo" / run_id
+    fixture = args.fixture or directory / "business.json"
+    scenarios = args.scenarios or directory / "scenarios.json"
+    if fixture.resolve() == scenarios.resolve() or fixture.exists() or scenarios.exists():
+        parser.error("fixture/scenario output paths must be distinct new files")
+    say("CartCare · " + ("脚本模型演示（无模型请求）" if args.mode == "scripted" else "真实模型模式（由用户配置）"))
+    proc = None
     try:
-        if not wait_ready(base, proc):
-            say(f"      启动失败（退出码 {proc.poll()}），日志：{log}")
-            for line in log_tail(log):
-                say("      | " + line[-160:])
-            say("      常见原因：Redis/Chroma 未起、端口被占、.env 缺少 ANTHROPIC_API_KEY")
-            return 1
-        say(f"      就绪：{base}")
-
-        say("[5/5] 打开浏览器")
-        # The fragment carries the credentials so the page can prefill them; it is
-        # never sent to the server and the page strips it from the address bar.
-        # Ticket in the query string: fragments get dropped by some openers, cookies
-        # are not always persisted, but a query string always arrives. The server
-        # inlines the credentials into the HTML when the ticket matches.
-        launch_url = f"{base}/demo?t={ticket}"
-        console_url = f"{base}/console?t={ticket}"
-        if not args.no_browser:
-            webbrowser.open(launch_url)
-            if args.open_console:
-                webbrowser.open(console_url)
-
-        say()
-        say("=" * 62)
-        say(f"  用户端      {base}/demo")
-        say("              带凭据的启动链接（浏览器没自动打开就手动粘这一行）：")
-        say(f"              {launch_url}")
-        say(f"  商家端      {base}/console")
-        say(f"              {console_url}")
-        say("              用 --open-console 可以启动时一起打开")
-        say(f"  轨迹视图    {base}/trace/view")
-        say(f"  API 文档    {base}/docs")
-        say()
-        say("  客户 token（配 user_id customer-1 / customer-2）")
-        say(f"    {tokens['customer-1']}")
-        say(f"    {tokens['customer-2']}")
-        say("  审阅 token（Approve / Reject）")
-        say(f"    {tokens['reviewer']}")
-        say("  管理 token（Trace / trace view）")
-        say(f"    {tokens['admin']}")
-        say()
-        say("  勾选「流式进度（/chat/stream）」可以看到逐条进度事件。")
-        say("  按 Ctrl+C 停止服务。")
-        say("=" * 62)
-        say()
-
-        while proc.poll() is None:
-            time.sleep(0.5)
-        say(f"服务已退出（退出码 {proc.returncode}），日志：{log}")
-        for line in log_tail(log):
-            say("  | " + line[-160:])
-        return proc.returncode or 0
+        with ExitStack() as stack:
+            import signal
+            def interrupt(_signum, _frame):
+                raise KeyboardInterrupt
+            for name in ("SIGTERM", "SIGBREAK"):
+                signum = getattr(signal, name, None)
+                if signum is not None:
+                    previous = signal.signal(signum, interrupt)
+                    stack.callback(signal.signal, signum, previous)
+            redis_url, chroma_port = args.redis_url, args.chroma_port
+            if args.mode == "scripted" and not args.no_docker:
+                from demo.isolated_services import IsolatedServices
+                say("启动本次专属 Redis/Chroma；退出时只清理本次服务…")
+                services = stack.enter_context(IsolatedServices(run_id))
+                redis_url, chroma_port = services.redis_url, services.chroma_port
+            elif args.mode == "real":
+                ensure_containers(args.no_docker)
+            write_fixture(fixture, scenarios)
+            tokens, identities = make_credentials()
+            ticket = launch_ticket()
+            env = build_launch_env(args, fixture, identities, tokens, ticket, run_id,
+                                   redis_url=redis_url, chroma_port=chroma_port)
+            log = ROOT / "logs" / f"demo-{run_id}.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            handle = stack.enter_context(log.open("w", encoding="utf-8", buffering=1))
+            command = ([sys.executable, "-B", "-m", "demo.scripted_runtime", "--port", str(args.port)]
+                       if args.mode == "scripted" else
+                       [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1",
+                        "--port", str(args.port), "--log-level", "info"])
+            proc = subprocess.Popen(command, cwd=str(ROOT), env=env, stdout=handle, stderr=subprocess.STDOUT)
+            # Stop the API before closing logs or disposing its storage, including on Ctrl+C.
+            def stop():
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=5)
+            stack.callback(stop)
+            if not wait_ready(base, proc):
+                say("API 未就绪，请查看本次 logs/demo-<run_id>.log；未回退到其他服务或模型。")
+                return 1
+            demo_url, console_url = f"{base}/demo?t={ticket}", f"{base}/console?t={ticket}"
+            say("用户端：" + demo_url)
+            say("商家端：" + console_url)
+            say("链接仅供本机使用；新会话不重置订单；按 Ctrl+C 停止。")
+            if not args.no_browser:
+                webbrowser.open(demo_url)
+                if args.open_console:
+                    webbrowser.open(console_url)
+            while proc.poll() is None:
+                time.sleep(.5)
+            return proc.returncode or 0
     except KeyboardInterrupt:
-        say("\n停止服务…")
+        say("已停止 API 并清理本次拥有的服务。")
         return 0
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        log_handle.close()
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        say("演示启动失败：" + str(exc))
+        return 1
 
 
 if __name__ == "__main__":

@@ -85,12 +85,18 @@
       );
       const cell = el("td");
       if (item.status === "awaiting_approval") {
+        const reason = el("input");
+        reason.type = "text";
+        reason.maxLength = 500;
+        reason.placeholder = "拒绝原因（选填）";
+        reason.setAttribute("aria-label", `拒绝原因 ${item.order_id}`);
+        cell.append(reason);
         for (const command of ["approve", "reject"]) {
           const button = el("button", command === "approve" ? "批准" : "拒绝", "btn");
           button.type = "button";
           button.setAttribute("data-action", command);
           button.setAttribute("data-action-id", item.action_id);
-          button.addEventListener("click", () => onCommand(command, item));
+          button.addEventListener("click", () => onCommand(command, item, reason.value.trim()));
           cell.append(button);
         }
       } else {
@@ -104,10 +110,11 @@
     return host;
   }
 
-  async function approve(actionId, item, command) {
+  async function approve(actionId, item, command, reason) {
     const current = token("reviewer");
-    return request(`/actions/${encodeURIComponent(actionId)}/${command}`,
-                   {user_id: item.user_id, request_id: item.request_id}, current);
+    const body = {user_id: item.user_id, request_id: item.request_id};
+    if (command === "reject" && reason) body.reason = reason;
+    return request(`/actions/${encodeURIComponent(actionId)}/${command}`, body, current);
   }
 
   // ── traces ─────────────────────────────────────────────────────────────────
@@ -203,13 +210,15 @@
       const query = ["limit=50"];
       if (chosen && chosen.value) query.push(`status=${encodeURIComponent(chosen.value)}`);
       const payload = await request(`/actions?${query.join("&")}`, undefined, token("reviewer"));
-      renderApprovals(payload, async (command, item) => {
+      renderApprovals(payload, async (command, item, reason) => {
         status(`提交 ${command}…`);
+        let outcome;
         try {
-          const result = await approve(item.action_id, item, command);
-          status(`${command}: ${result.status}`);
-        } catch (error) { status(error.message); }
+          const result = await approve(item.action_id, item, command, reason);
+          outcome = `${command}: ${result.status}`;
+        } catch (error) { outcome = error.message; }
         await loadApprovals();          // no optimistic state: always refetch
+        status(`${outcome} · ${$("status").textContent}`);
       });
       status("审批队列已更新");
     } catch (error) { status(error.message); }

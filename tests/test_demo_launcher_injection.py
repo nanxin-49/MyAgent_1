@@ -82,3 +82,15 @@ def test_script_breakout_is_escaped(launched, monkeypatch):
     page = client().get("/demo", params={"t": TICKET}).text
     assert "</script><script>alert(1)" not in page
     assert "<\\/script>" in page
+
+
+def test_versioned_mode_metadata_is_server_owned_and_ticket_gated(monkeypatch):
+    config = {"mode": "scripted", "scenario_version": "cartcare-demo-v2", "run_id": "a" * 32}
+    monkeypatch.setenv("CARTCARE_DEMO_LAUNCH", json.dumps({"ticket": TICKET, "tokens": TOKENS, "config": config}))
+    page = client().get("/demo", params={"t": TICKET}).text
+    assert "window.__CARTCARE_DEMO_CONFIG__" in page
+    assert '"mode": "scripted"' in page
+    assert "__CARTCARE_DEMO_CONFIG__" not in client().get("/demo").text
+    config["mode"] = "scripted</script>"
+    monkeypatch.setenv("CARTCARE_DEMO_LAUNCH", json.dumps({"ticket": TICKET, "tokens": TOKENS, "config": config}))
+    assert "__CARTCARE_DEMO_CONFIG__" not in client().get("/demo", params={"t": TICKET}).text
