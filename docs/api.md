@@ -13,7 +13,7 @@
 | 端点 | 权限与行为 |
 | --- | --- |
 | `GET /health`、`GET /ready` | 存活与 Redis/Chroma 就绪；不调用模型 |
-| `GET /demo`、`GET /console` | 用户端与商家端页面；API 仍验证身份 |
+| `GET /demo`、`GET /console`、`GET /dev/trace` | 客户、商家和开发者界面。业务数据仍由各 API 校验身份和权限 |
 | `POST /chat` | customer；统一 Memory → 单 Agent → 工具 → 回执 pipeline |
 | `POST /chat/stream` | 与聊天相同的身份和业务流程；[SSE 协议](streaming-protocol.md) |
 | `GET /actions` | admin/reviewer 队列；reviewer 按 review_customers 过滤 |

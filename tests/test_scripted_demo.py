@@ -132,11 +132,13 @@ def test_scripted_launch_never_uses_the_legacy_dotenv_service_probe(monkeypatch,
     monkeypatch.setenv("ANTHROPIC_API_KEY", "must-not-survive")
     monkeypatch.setenv("CARTCARE_DEMO_CREDENTIALS", "stale")
     monkeypatch.setattr("demo.local_env.server_env", lambda *a, **k: pytest.fail("legacy dotenv probe called"))
-    env = start_demo.build_launch_env(args, tmp_path / "business.json", identities, tokens, "t" * 43,
+    tickets = {"demo": "t" * 43, "console": "m" * 43, "trace": "d" * 43}
+    env = start_demo.build_launch_env(args, tmp_path / "business.json", identities, tokens, tickets,
                                     "a" * 32, redis_url="redis://127.0.0.1:12345/0", chroma_port=12346)
     assert env["ANTHROPIC_API_KEY"] == "scripted-no-real-key"
     assert env["REDIS_URL"] == "redis://127.0.0.1:12345/0"
     assert json.loads(env["CARTCARE_DEMO_LAUNCH"])["config"]["scenario_version"] == "cartcare-demo-v2"
+    assert json.loads(env["CARTCARE_DEMO_LAUNCH"])["tickets"] == tickets
     assert env["CARTCARE_DEMO_CREDENTIALS"] != "stale"
 
 

@@ -1,254 +1,34 @@
-/* CartCare customer demo page: conversation first, evidence alongside.
- * Reads only through the same public APIs the agent uses; no policy decisions here.
- */
+/* Customer workspace. A conversation owns its credentials, draft, messages and receipts. */
 (function (root) {
   "use strict";
-  const {el, clear, pretty, json} = root.CartCare.dom;
-  const {parseSseFrames, progressLine} = root.CartCare.sse;
+  const {el, clear} = root.CartCare.dom;
+  const {actionBadge, actionLabel} = root.CartCare.business;
   const {request, streamChat} = root.CartCare.api;
   const credentials = root.CartCare.credentials;
   const config = root.CartCare.demoConfig;
-  let injectedIdentities = null;
-  const conversations = [];
-  let activeId = null, nextId = 0, sceneList = [], sceneError = "";
-  const USER_LABELS = {"customer-1": "演示用户 A", "customer-2": "演示用户 B"};
-
   const $ = id => document.getElementById(id);
-
-  /** Normalise a chat response plus its trace into what the view needs. */
-  function view(chat, traceEnvelope) {
-    const trace = traceEnvelope && traceEnvelope.found ? traceEnvelope.trace : null;
-    const calls = (trace && trace.tool_calls) || [];
-    const citations = chat.retrieval_status === "usable" ? (chat.citations || []).map(c => {
-      const hit = calls.flatMap(t => t.retrieval_hits || []).find(h =>
-        h.document_id === c.document_id && h.chunk_index === c.chunk_index);
-      return {...c, title: (hit && hit.title) || "文档标题未观测"};
-    }) : [];
-    return {
-      request_id: chat.request_id,
-      topology: chat.topology,
-      agent_type: chat.agent_type,
-      tools_used: chat.tools_used || [],
-      latency_ms: chat.latency_ms,
-      retrieval_status: chat.retrieval_status || "not_requested",
-      citations,
-      calls,
-      trace,
-      steps: (trace && trace.steps) || [],
-      stop_reason: (trace && trace.stop_reason) || null,
-      actions: chat.action_results && chat.action_results.length ? chat.action_results
-        : calls.filter(t => t.action_result).map(t => t.action_result),
-    };
-  }
-
-  const STATUS_TEXT = {
-    completed: "已完成（模拟）", awaiting_approval: "等待商家审批",
-    rejected: "已拒绝", failed: "失败", pending: "处理中",
-  };
-
-  function badge(status) {
-    const cls = status === "completed" ? "badge ok"
-      : status === "awaiting_approval" || status === "pending" ? "badge warn"
-      : "badge err";
-    return el("span", STATUS_TEXT[status] || status || "未观测", cls);
-  }
-
-  function renderAction(parent, initial, userId, requestId, token) {
-    const box = el("div", undefined, "action");
-    const head = el("div", undefined, "action-head");
-    head.append(el("strong", "状态变更动作"), badge(initial.status));
-    box.append(head);
-    const summary = el("p", undefined, "meta");
-    const policy = initial.action && initial.action.policy_decision;
-    summary.textContent = [
-      initial.action && initial.action.order_id ? `订单 ${initial.action.order_id}` : null,
-      policy ? `策略 ${policy.decision}` : initial.policy_decision ? `策略 ${initial.policy_decision}` : null,
-      policy ? policy.reason_code : initial.reason_code,
-    ].filter(Boolean).join(" · ") || "未观测到策略判定";
-    box.append(summary);
-    const message = el("p", initial.message || "", "meta");
-    box.append(message);
-
-    const detail = el("details");
-    detail.append(el("summary", "查看动作回执"));
-    const state = el("pre", pretty(initial), "raw");
-    detail.append(state);
-    const commands = el("div", undefined, "toolbar");
-    const log = el("div");
-    box.append(detail, commands, log);
-    parent.append(box);
-    if (!initial.action_id) return;
-
-    for (const command of ["Refresh", "Resume"]) {
-      const button = el("button", {Resume: "恢复处理", Refresh: "查看进展"}[command]);
-      button.type = "button";
-      button.className = "btn";
-      button.setAttribute("data-command", command);
-      button.addEventListener("click", async () => {
-        if (busy) return;
-        setBusy(true);
-        try {
-          const path = `/actions/${encodeURIComponent(initial.action_id)}`;
-          if (!token) throw new Error("此对话缺少客户凭据，请重新通过启动器链接进入。");
-          const checkpoint = command === "Resume" && initial.status === "awaiting_approval";
-          const outcome = command === "Refresh"
-            ? await request(`${path}?user_id=${encodeURIComponent(userId)}`, undefined, token)
-            : checkpoint ? await request(`/checkpoints/${encodeURIComponent(requestId)}/resume`, {}, token)
-            : await request(`${path}/${command.toLowerCase()}`,
-                            {user_id: userId, request_id: requestId}, token);
-          const result = checkpoint ? (outcome.action_results || []).find(a => a.action_id === initial.action_id) : outcome;
-          if (!result) throw new Error("恢复接口未返回此动作回执，请查看请求详情后再处理。");
-          state.textContent = pretty(result);
-          message.textContent = result.message || "";
-          clear(head).append(el("strong", "状态变更动作"), badge(result.status));
-          if (checkpoint && outcome.response) log.append(el("p", outcome.response, "meta"));
-          if (checkpoint && outcome.memory_write_status === "failed") log.append(el("p", "业务回执已返回，但恢复结果写入会话失败，请保留回执。", "error"));
-          log.append(el("p", `${command}: ${result.status} · ${result.error_code || ""}`, "meta"));
-        } catch (error) {
-          log.append(el("p", error.message, "error"));
-        } finally {
-          setBusy(false);
-        }
-      });
-      commands.append(button);
-    }
-    box.append(el("p", "需要审批时请到商家端审核，再查看进展或恢复处理。执行结果以服务端回执为准。",
-                  "meta"));
-  }
-
-  function renderCitations(parent, data) {
-    const panel = el("div", undefined, "panel citations");
-    const head = el("div", undefined, "panel-head");
-    head.append(el("h3", "引用来源"),
-                el("span", data.retrieval_status,
-                   data.retrieval_status === "usable" ? "badge ok" : "badge warn"));
-    panel.append(head);
-    if (!data.citations.length) {
-      panel.append(el("p", "没有可用引用；未检索、低置信度、无答案和降级状态都不作为可靠来源。", "meta"));
-    }
-    for (const c of data.citations) {
-      panel.append(el("p", c.title, "citation-title"),
-                   el("p", `citation: ${c.reference}\nsource: ${c.source}\n` +
-                           `policy_version: ${c.policy_version || "不适用"}`, "meta"));
-    }
-    parent.append(panel);
-  }
-
-  function renderEvidence(parent, data, traceError) {
-    const details = el("details", undefined, "panel evidence");
-    const summary = el("summary");
-    summary.textContent = `执行证据 · ${data.tools_used.length} 个工具 · ` +
-      `${data.steps.length} 步` + (data.stop_reason ? ` · ${data.stop_reason}` : "");
-    details.append(summary);
-
-    if (!data.trace) {
-      details.append(el("p", traceError || "Trace 未找到（有界内存记录可能已淘汰）。", "error"));
-    }
-    for (const call of data.calls) {
-      json(details, `${call.tool_name} · ${call.risk_level} · ${call.latency_ms} ms`, {
-        validated_input: call.validated_input, success: call.success,
-        result_success: call.result_success, business_result: call.business_result,
-        action_result: call.action_result, helper_result: call.helper_result,
-        retrieval_status: call.retrieval_status, citations: call.citations,
-        error_code: call.error_code, error_type: call.error_type, error: call.error});
-    }
-    if (data.trace) {
-      json(details, "Memory / Request timing", {
-        memory: data.trace.memory || "未观测",
-        request_latency_ms: data.trace.request_latency_ms,
-        latency_scope: data.trace.latency_scope,
-        model_call_count: data.trace.model_call_count,
-        model_observation_scope: data.trace.model_observation_scope});
-    }
-    const raw = el("details", undefined, "raw-block");
-    raw.append(el("summary", "原始 API / Trace JSON"),
-               el("pre", pretty({turn: data.rawChat, trace: data.rawEnvelope}), "raw"));
-    details.append(raw);
-    return details;
-  }
-
-  function renderTurn(input, chat, envelope, traceError, options = {}) {
-    const data = view(chat, envelope);
-    data.rawChat = chat;
-    data.rawEnvelope = envelope;
-
-    const card = el("article", undefined, "turn");
-    const question = el("div", undefined, "bubble user");
-    question.append(el("p", input.message));
-    card.append(question);
-
-    const reply = el("div", undefined, "bubble agent");
-    const meta = el("p", undefined, "turn-meta");
-    meta.textContent = [data.request_id, `${data.topology} / ${data.agent_type}`,
-                        `Agent ${data.latency_ms} ms`,
-                        data.tools_used.length ? `工具：${data.tools_used.join("、")}` : "未调用工具"]
-      .join(" · ");
-    reply.append(el("span", "CartCare 客服", "speaker"), el("div", chat.response, "answer"));
-
-    // Render only fields actually returned by a successful Provider tool.
-    const states = {pending: "待处理", paid: "已支付", processing: "处理中", shipped: "已发货",
-      delivered: "已送达", completed: "已完成", cancelled: "已取消", refund_pending: "退款处理中",
-      refunded: "已退款", in_transit: "运输中", preparing: "备货中", exception: "物流异常",
-      returned: "已退回", requested: "已申请", approved: "已批准", rejected: "已拒绝", failed: "失败"};
-    for (const call of data.calls) {
-      const fact = call.business_result;
-      if (!call.success || !call.result_success || !fact) continue;
-      const panel = el("div", undefined, "business-facts");
-      const label = call.tool_name === "get_shipment" ? "物流状态" : call.tool_name === "get_order" ? "订单状态" : "当前状态";
-      for (const key of ["order_id", "product_id", "shipment_id", "refund_id"]) {
-        if (fact[key] != null) panel.append(el("p", String(fact[key]), "meta"));
-      }
-      if (fact.status != null) panel.append(el("p", `${label}：${states[fact.status] || fact.status}`));
-      if (fact.total_amount != null) panel.append(el("p", `订单金额：${fact.total_amount}`));
-      if (fact.amount != null) panel.append(el("p", `退款金额：${fact.amount}`));
-      if (fact.available_quantity != null) panel.append(el("p", `可用库存：${fact.available_quantity}`));
-      reply.append(panel);
-    }
-
-    const grid = el("div", undefined, "turn-grid");
-    const left = el("div", undefined, "turn-col");
-    const actions = el("div", undefined, "panel");
-    const token = options.token || (injectedIdentities && injectedIdentities[input.user_id]) ||
-      (input.user_id === $("user-id").value ? customerToken() : "");
-    if (data.actions.length) {
-      actions.append(el("h3", "处理结果"));
-      data.actions.forEach(action => renderAction(actions, action, input.user_id, chat.request_id, token));
-      left.append(actions);
-    }
-    const right = el("div", undefined, "turn-col");
-    if (data.citations.length) renderCitations(right, data);
-    if (data.actions.length) grid.append(left);
-    if (data.citations.length) grid.append(right);
-    if (data.actions.length || data.citations.length) reply.append(grid);
-    if (chat.handoff && chat.handoff.handoff_created) reply.append(el("p", "已创建人工交接（模拟），以交接回执为准。", "handoff-note"));
-    const evidence = renderEvidence(reply, data, traceError);
-    evidence.append(meta);
-    if (!data.actions.length) evidence.append(el("p", "本次没有观测到状态变更动作；不能从回答文字推定动作成功。", "meta"));
-    if (!data.citations.length) renderCitations(evidence, data);
-    reply.append(evidence);
-    card.append(reply);
-
-    const empty = $("empty-state");
-    if (empty) empty.hidden = true;          // first turn retires the placeholder
-    if (options.append !== false) $("turns").append(card);
-    card.scrollIntoView && card.scrollIntoView({block: "nearest", behavior: "smooth"});
-    return card;
-  }
-
-  // ── In-page conversations: no browser storage and no client-created identity.
-  let busy = false;
-  const active = () => conversations.find(c => c.id === activeId);
-
-  function customerToken() {
-    return $("customer-token") ? $("customer-token").value.trim() : "";
-  }
+  const users = {"customer-1": "演示用户 A", "customer-2": "演示用户 B"};
+  const groups = [
+    ["订单与物流", ["order", "logistics"]],
+    ["商品与政策", ["inventory", "policy"]],
+    ["退款与审批", ["refund_allow", "refund_approval", "refund_deny"]],
+    ["订单取消与权益", ["cancel", "ownership"]],
+    ["人工协助与复合售后", ["handoff", "composite"]],
+  ];
+  const conversations = [];
+  let identities = {}, activeId = null, nextId = 0, scenes = [], sceneError = "", busy = false;
+  const active = () => conversations.find(item => item.id === activeId);
+  const terminal = new Set(["completed", "rejected", "failed"]);
+  const needsReview = new Set(["awaiting_approval", "approved", "executing"]);
 
   function setBusy(value) {
     busy = value;
-    document.querySelectorAll("button,input,textarea,select").forEach(node => { node.disabled = value; });
-    const session = active();
-    $("message").disabled = value || !session;
-    $("send-message").disabled = value || !session;
+    for (const id of ["new-conversation", "start-first", "identity", "customer-token", "stream-mode"]) {
+      $(id).disabled = value;
+    }
+    $("message").disabled = value || !active();
+    updateSendButton();
+    $("open-scenarios").disabled = value || !active();
     $("message").readOnly = Boolean(config && config.mode === "scripted");
     document.body.classList.toggle("busy", value);
   }
@@ -258,209 +38,401 @@
     if (session) session.draft = $("message").value;
   }
 
-  function renderList() {
+  function updateSendButton() {
+    $("send-message").disabled = busy || !active() || !$("message").value.trim();
+  }
+
+  function renderList(session) {
     const host = clear($("conversation-list"));
-    for (const session of conversations) {
-      const button = el("button", undefined, "conversation-item" + (session.id === activeId ? " selected" : ""));
+    if (!conversations.length) host.append(el("p", "暂无对话", "meta rail-empty"));
+    for (const item of [...conversations].reverse()) {
+      const button = el("button", undefined, "conversation-item" + (item === session ? " selected" : ""));
       button.type = "button";
-      button.setAttribute("data-conversation-id", session.id);
-      button.setAttribute("aria-current", session.id === activeId ? "true" : "false");
-      button.append(el("span", USER_LABELS[session.userId], "conversation-user"), el("strong", session.title));
+      button.setAttribute("data-conversation-id", item.id);
+      button.setAttribute("aria-current", String(item === session));
+      button.append(el("strong", item.title), el("span", users[item.userId], "conversation-user"));
       button.disabled = busy;
-      button.addEventListener("click", () => switchConversation(session.id));
+      button.addEventListener("click", () => switchConversation(item.id));
       host.append(button);
     }
+  }
+
+  function renderScenarios(session) {
+    const host = clear($("scenarios"));
+    if (!session) return;
+    if (!config || sceneError || !scenes.length) {
+      host.append(el("p", sceneError || (!config ? "请通过启动器打开匹配的演示场景。" : "场景加载中…"), "meta"));
+      return;
+    }
+    for (const [label, ids] of groups) {
+      const matching = scenes.filter(scene => ids.includes(scene.id) && scene.user_id === session.userId);
+      if (!matching.length) continue;
+      const section = el("section", undefined, "scenario-group");
+      section.append(el("h3", label));
+      for (const scene of matching) {
+        const button = el("button", scene.label, "scenario-option");
+        button.type = "button";
+        button.setAttribute("data-scenario-id", scene.id);
+        button.addEventListener("click", () => {
+          if (busy || active() !== session) return;
+          session.draft = scene.message;
+          $("message").value = scene.message;
+          updateSendButton();
+          $("scenario-picker").close();
+          status(session, "示例已填入");
+          $("message").focus?.();
+        });
+        section.append(button);
+      }
+      host.append(section);
+    }
+    if (!host.children.length) host.append(el("p", "当前身份没有可用的演示场景。", "meta"));
+  }
+
+  function status(session, value) {
+    session.status = value;
+    if (session === active()) $("status").textContent = value;
   }
 
   function renderProgress(session) {
     const panel = clear($("stream-progress"));
-    const turn = session && session.turns[session.turns.length - 1];
-    panel.hidden = !turn || !turn.frames.length;
-    if (panel.hidden) return;
-    const frames = turn.frames;
-    const brief = turn.pending ? "客服正在处理…" : turn.error ? "本轮处理未完成" : "本轮处理结束";
-    panel.append(el("p", brief, "progress-brief"));
-    const detail = el("details");
-    detail.append(el("summary", "查看执行进度"));
-    const list = el("ol", undefined, "progress-list");
-    for (const frame of frames) {
-      const item = el("li", frame.event === "ui-finish" ? "本轮结束" : progressLine(frame));
-      item.dataset.event = frame.event;
-      list.append(item);
+    const turn = session && session.turns.at(-1);
+    panel.hidden = !turn?.pending;
+    if (!panel.hidden) {
+      panel.append(el("span", undefined, "working-indicator"), el("p", turn.progress));
     }
-    detail.append(list); panel.append(detail);
   }
 
-  function renderScenarios() {
-    const host = clear($("scenarios")), session = active();
-    if (!config) {
-      host.append(el("p", "请使用启动器加载匹配的演示场景；当前可手动输入。", "meta"));
+  function businessLookup(frame) {
+    const data = frame.data || {};
+    const name = data.tool_name;
+    const kind = {get_order: "订单查询", get_shipment: "物流查询", get_refund_status: "退款查询"}[name];
+    if (!kind || !data.success || !data.result_summary?.result_success) return null;
+    const params = data.parameter_summary || {};
+    const identifier = params.order_id || params.tracking_number || params.refund_id;
+    return typeof identifier === "string" ? {kind, identifier} : null;
+  }
+
+  function saveReceipt(session, receipt, turn) {
+    if (!receipt?.action_id) return;
+    const previous = session.actions.get(receipt.action_id);
+    const oldStatus = previous?.receipt.status;
+    const oldTime = previous?.receipt.action?.updated_at;
+    const newTime = receipt.action?.updated_at;
+    if ((oldTime && newTime && newTime < oldTime) ||
+        (terminal.has(oldStatus) && oldStatus !== receipt.status)) return;
+    if (previous) previous.receipt = receipt;
+    else session.actions.set(receipt.action_id, {
+      receipt, initialStatus: receipt.status, requestId: turn.requestId, turn,
+    });
+  }
+
+  async function updateAction(session, record, resume, feedback) {
+    if (busy) return;
+    const receipt = record.receipt;
+    if (!session.token) {feedback.textContent = "缺少当前客户凭据。"; return;}
+    setBusy(true);
+    renderList(active());
+    feedback.textContent = resume ? "正在恢复…" : "正在核对回执…";
+    try {
+      if (resume) {
+        const result = await request("/checkpoints/" + encodeURIComponent(record.requestId) + "/resume", {}, session.token);
+        if (result.request_id !== record.requestId || (session.convId && result.conv_id !== session.convId)) {
+          throw new Error("恢复响应与当前会话不匹配。");
+        }
+        for (const item of result.action_results || []) {
+          if (session.actions.get(item.action_id)?.requestId === record.requestId) saveReceipt(session, item, record.turn);
+        }
+        record.turn.recoveryStatus = result.status;
+        const memoryStatus = result.memory_write_status;
+        record.turn.recoveryWarning = memoryStatus === "failed" || memoryStatus === "not_available"
+          ? "业务回执已返回，会话记录尚未写入。" : "";
+        record.turn.restored = Boolean(result.already_resumed ||
+          ["completed", "already_written", "already_resumed"].includes(memoryStatus));
+        status(session, "已核对恢复结果");
+      } else {
+        const result = await request("/actions/" + encodeURIComponent(receipt.action_id), undefined, session.token);
+        if (result.action_id !== receipt.action_id) throw new Error("服务端回执与当前申请不匹配。");
+        saveReceipt(session, result, record.turn);
+        status(session, "业务状态已更新");
+      }
+      record.turn.error = "";
+    } catch (error) {
+      record.turn.error = error.message;
+    } finally {
+      setBusy(false);
+      if (session === active()) displaySession();
+    }
+  }
+
+  function renderAction(session, record) {
+    const {receipt, turn, initialStatus} = record;
+    const action = receipt.action || {};
+    const box = el("section", undefined, "action-card");
+    const head = el("div", undefined, "action-head");
+    head.append(el("strong", actionLabel(action.action_type)), actionBadge(receipt.status));
+    box.append(head);
+    const description = [action.order_id, action.amount == null ? null : "¥" + action.amount].filter(Boolean);
+    if (description.length) box.append(el("p", description.join(" · "), "meta"));
+    const reason = action.rejection_reason;
+    if (receipt.message) box.append(el("p", receipt.message, "action-message"));
+    if (reason && !(receipt.message || "").includes(reason)) box.append(el("p", "拒绝原因：" + reason, "action-message"));
+    if (receipt.status === "completed") box.append(el("p", "已完成模拟业务处理", "meta"));
+    if (receipt.status === "awaiting_approval") box.append(el("p", "商家审核后，可在这里恢复处理。", "meta"));
+    const controls = el("div", undefined, "toolbar");
+    const feedback = el("p", "", "meta");
+    const check = el("button", "查看进展", "btn");
+    check.type = "button"; check.disabled = busy;
+    check.setAttribute("data-command", "Refresh");
+    check.addEventListener("click", () => updateAction(session, record, false, feedback));
+    controls.append(check);
+    if (record.requestId && !turn.restored && (needsReview.has(initialStatus) || needsReview.has(receipt.status))) {
+      const resume = el("button", "恢复处理", "btn emphasis");
+      resume.type = "button"; resume.disabled = busy;
+      resume.setAttribute("data-command", "Resume");
+      resume.addEventListener("click", () => updateAction(session, record, true, feedback));
+      controls.append(resume);
+    }
+    box.append(controls, feedback);
+    return box;
+  }
+
+  function renderTurn(session, turn) {
+    const card = el("article", undefined, "turn");
+    const question = el("div", undefined, "bubble user");
+    question.append(el("p", turn.input.message));
+    card.append(question);
+    if (turn.pending) return card;
+    const reply = el("div", undefined, "bubble agent");
+    reply.append(el("span", "CartCare 客服", "speaker"));
+    if (turn.error && !turn.chat) reply.append(el("p", turn.error, "error"));
+    if (turn.chat) {
+      const records = [...session.actions.values()].filter(item => item.turn === turn);
+      if (records.some(item => item.receipt.status !== item.initialStatus)) {
+        reply.append(el("span", "当时回复 · 当前状态见下方回执", "meta snapshot-label"));
+      }
+      reply.append(el("div", turn.chat.response, "answer"));
+      for (const record of records) reply.append(renderAction(session, record));
+      if (turn.recoveryStatus) {
+        const recovery = el("section", undefined, "recovery-note");
+        recovery.append(el("strong", "恢复处理结果"), el("p", turn.restored && !turn.recoveryWarning
+          ? "审核结果已同步到原对话。"
+          : turn.recoveryStatus === "awaiting_approval" ? "仍在等待商家审核。" : "业务状态见上方回执。"));
+        if (turn.recoveryWarning) recovery.append(el("p", turn.recoveryWarning, "error"));
+        reply.append(recovery);
+      }
+      if (turn.error) reply.append(el("p", turn.error, "error"));
+    }
+    card.append(reply);
+    return card;
+  }
+
+  function renderContext(session) {
+    const host = clear($("business-context"));
+    if (!session) {
+      host.append(el("span", "▤", "context-symbol"), el("h3", "没有关联业务"),
+        el("p", "对话中的订单、物流查询和售后回执会显示在这里。", "meta"));
       return;
     }
-    if (sceneError) {host.append(el("p", sceneError, "error")); return;}
-    if (!session) return;
-    for (const scene of sceneList.filter(s => s.user_id === session.userId)) {
-      const button = el("button", scene.label, "chip");
-      button.type = "button"; button.disabled = busy;
-      button.setAttribute("data-scenario-id", scene.id || scene.label);
-      button.addEventListener("click", () => {
-        if (busy || active() !== session) return;
-        session.draft = scene.message;
-        $("message").value = session.draft;
-        session.status = "示例已填入，点击发送。";
-        $("status").textContent = session.status;
-      });
-      host.append(button);
+    const actionRecords = [...session.actions.values()].reverse();
+    const recent = [...session.turns].reverse();
+    const lookups = [];
+    for (const turn of recent) {
+      for (const lookup of turn.lookups) {
+        if (!lookups.some(item => item.kind === lookup.kind)) lookups.push(lookup);
+      }
+    }
+    const handoff = recent.find(turn => turn.chat?.handoff?.handoff_created)?.chat.handoff;
+    const sources = recent.find(turn => turn.chat?.retrieval_status === "usable" && turn.chat.citations?.length)?.chat.citations;
+    if (!actionRecords.length && !lookups.length && !handoff && !sources) {
+      host.append(el("span", "▤", "context-symbol"), el("h3", "没有关联业务"),
+        el("p", "发起业务查询或售后申请后，可在此查看相关信息。", "meta"));
+      return;
+    }
+    if (actionRecords.length) {
+      host.append(el("h3", "售后回执", "rail-label"));
+      for (const {receipt} of actionRecords) {
+        const row = el("div", undefined, "context-row");
+        row.append(el("strong", actionLabel(receipt.action?.action_type)), actionBadge(receipt.status));
+        if (receipt.action?.order_id) row.append(el("p", receipt.action.order_id, "meta mono"));
+        host.append(row);
+      }
+    }
+    for (const lookup of lookups) {
+      const item = el("div", undefined, "context-row");
+      item.append(el("strong", lookup.kind), el("p", lookup.identifier, "mono"), el("p", "查询已返回", "meta"));
+      host.append(item);
+    }
+    if (handoff?.handoff_created) {
+      const item = el("div", undefined, "context-row");
+      item.append(el("strong", "人工交接已登记"), el("p", handoff.handoff_id, "meta mono"));
+      host.append(item);
+    }
+    if (sources) {
+      const citations = el("details", undefined, "context-row");
+      citations.append(el("summary", "参考来源"));
+      for (const cite of sources) citations.append(el("p", cite.reference, "meta mono"));
+      host.append(citations);
     }
   }
 
-  function displaySession() {
+  function displaySession(scroll = false) {
     const session = active();
-    clear($("turns"));
-    if (session) session.turns.forEach(turn => $("turns").append(turn.node));
-    $("empty-state").hidden = Boolean(session && session.turns.length);
+    const scroller = $("chat-scroll");
+    const scrollTop = scroller.scrollTop;
+    const turns = clear($("turns"));
+    if (session) for (const turn of session.turns) turns.append(renderTurn(session, turn));
+    $("empty-state").hidden = Boolean(session?.turns.length);
     $("start-first").hidden = Boolean(session);
-    $("conversation-title").textContent = session ? session.title === "新对话" ? "有什么可以帮你？" : session.title : "开始一段客服对话";
-    $("current-user").textContent = session ? USER_LABELS[session.userId] + " · 客服对话" : "在线客服 · 模拟业务";
-    $("user-id").value = session ? session.userId : "";
-    $("conv-id").value = session ? session.convId || "" : "";
-    if (session) $("customer-token").value = session.token;
-    $("message").value = session ? session.draft : "";
-    $("message").placeholder = !session ? "先新建对话，再选择示例问题" : config && config.mode === "scripted" ? "点击上方示例，再发送消息" : "输入你的问题…";
-    $("composer-hint").textContent = !session ? "身份自动匹配，无需填写凭据。" : !session.token ? "未加载客户凭据，请使用启动器链接或在高级调试中填写。" : config && config.mode === "scripted" ? "脚本模式：选择示例发送，无真实模型请求。" : "当前对话身份已固定，可自由输入。";
-    $("status").textContent = session ? session.status : "请选择用户开启对话";
-    renderList(); renderScenarios(); renderProgress(session); setBusy(busy);
+    $("conversation-title").textContent = session?.title === "新对话" || !session ? "CartCare 智能客服" : session.title;
+    $("current-user").textContent = session ? users[session.userId] : "在线客服";
+    $("identity").value = session?.userId || "";
+    $("user-id").value = session?.userId || "";
+    $("conv-id").value = session?.convId || "";
+    $("customer-token").value = session?.token || "";
+    $("message").value = session?.draft || "";
+    $("message").placeholder = !session ? "先选择身份，再开始对话"
+      : config?.mode === "scripted" ? "从演示场景选择一条消息…" : "输入你的问题…";
+    $("status").textContent = session?.status || "请选择身份开始";
+    $("composer-hint").textContent = session && !session.token
+      ? "请通过启动器链接或连接设置加载当前身份。" : "商城、退款及人工交接均为模拟业务。";
+    renderList(session); renderContext(session); renderProgress(session); setBusy(busy);
+    if (scroll) scrollToEnd();
+    else scroller.scrollTop = scrollTop;
+  }
+
+  function scrollToEnd() {
+    $("stream-progress").hidden
+      ? $("turns").lastElementChild?.scrollIntoView({block: "end"})
+      : $("stream-progress").scrollIntoView?.({block: "end"});
   }
 
   function createConversation(userId) {
-    if (busy) return null;
-    if (!Object.prototype.hasOwnProperty.call(USER_LABELS, userId)) return null;
+    if (busy || !Object.hasOwn(users, userId)) return null;
     saveDraft();
-    // Only launcher-signed credentials or an explicitly supplied token are used.
-    const token = (injectedIdentities && injectedIdentities[userId]) ||
-      (active() && active().userId === userId ? active().token : "");
-    const session = {id: "local-" + (++nextId), userId, token, convId: null, title: "新对话",
-      draft: "", turns: [], status: "已创建对话，选择示例或输入问题。"};
-    conversations.push(session); activeId = session.id;
-    $("conversation-picker").close(); displaySession();
+    const previous = active();
+    const session = {
+      id: "local-" + (++nextId), userId, token: identities[userId] || (previous?.userId === userId ? previous.token : ""),
+      convId: null, title: "新对话", draft: "", turns: [], actions: new Map(), status: "可以开始提问",
+    };
+    conversations.push(session);
+    activeId = session.id;
+    if ($("conversation-picker").open) $("conversation-picker").close();
+    displaySession();
     return session.id;
   }
 
   function switchConversation(id) {
-    if (busy || !conversations.some(s => s.id === id)) return;
-    saveDraft(); activeId = id; displaySession();
-  }
-
-  function pendingTurn(input) {
-    const node = el("article", undefined, "turn");
-    const question = el("div", undefined, "bubble user"); question.append(el("p", input.message));
-    const reply = el("div", undefined, "bubble agent"); reply.append(el("p", "客服正在处理…", "meta"));
-    node.append(question, reply);
-    return {node, reply, input, pending: true, frames: [], error: null, requestId: null};
+    if (busy || !conversations.some(session => session.id === id)) return;
+    saveDraft();
+    activeId = id;
+    displaySession(true);
   }
 
   async function submitTurn(event) {
-    if (event) event.preventDefault();
-    if (busy) return;
+    event?.preventDefault();
     const session = active();
-    if (!session) {$("status").textContent = "请先新建对话并选择用户。"; return;}
+    if (busy || !session) return;
     saveDraft();
-    // Read only the active session's matching token; user_id/conv_id debug fields are display-only.
-    const token = session.token;
-    if (!token) {session.status = "缺少当前客户凭据，请通过启动器链接进入或打开高级调试。"; $("status").textContent = session.status; return;}
+    if (!session.token) {status(session, "缺少当前客户凭据"); return;}
     const input = {message: session.draft.trim(), user_id: session.userId, conv_id: session.convId};
     if (!input.message) return;
-    const admin = $("admin-token") ? $("admin-token").value.trim() : "";
-    const streaming = Boolean($("stream-mode") && $("stream-mode").checked);
-    const turn = pendingTurn(input); session.turns.push(turn);
-    if (session.title === "新对话") session.title = Array.from(input.message).slice(0, 22).join("");
-    session.status = "客服正在处理…"; session.draft = "";
-    setBusy(true); displaySession();
+    const turn = {input, pending: true, progress: "已收到消息，正在处理", requestId: null, lookups: []};
+    session.turns.push(turn);
+    session.draft = "";
+    if (session.title === "新对话") session.title = Array.from(input.message).slice(0, 24).join("");
+    status(session, "正在处理");
+    setBusy(true);
+    displaySession(true);
     try {
-      let chat;
-      if (streaming) {
-        chat = await streamChat("/chat/stream", input, token, frame => {
-          turn.frames.push(frame);
-          if (frame.event === "request") {
-            turn.requestId = frame.data.request_id;
-            if (frame.data.conv_id) session.convId = frame.data.conv_id;
-            $("conv-id").value = session.convId || "";
-          }
-          renderProgress(session);
-        });
-      } else chat = await request("/chat", input, token);
+      const chat = $("stream-mode").checked ? await streamChat("/chat/stream", input, session.token, frame => {
+        if (frame.event === "request") {
+          turn.requestId = frame.data.request_id;
+          session.convId = frame.data.conv_id || session.convId;
+          $("conv-id").value = session.convId || "";
+        }
+        if (frame.event === "tool") {
+          const lookup = businessLookup(frame);
+          if (lookup) turn.lookups.push(lookup);
+          turn.progress = "正在核对业务信息";
+        }
+        if (frame.event === "approval") turn.progress = "正在登记待审核申请";
+        if (frame.event === "answer") turn.progress = "正在确认回复";
+        renderProgress(session);
+      }) : await request("/chat", input, session.token);
       session.convId = chat.conv_id;
-      let envelope = null, traceError = null;
-      if (admin) {
-        try {envelope = await request(`/trace/tool/${encodeURIComponent(chat.request_id)}`, undefined, admin);}
-        catch (error) {traceError = error.message;}
-      } else traceError = "未提供管理员凭据；仍可查看本轮回复、引用与业务回执。";
-      turn.node = renderTurn(input, chat, envelope, traceError, {append: false, token});
-      turn.frames.push({event: "ui-finish"});
-      session.status = "已收到回复";
+      turn.requestId = chat.request_id;
+      turn.chat = chat;
+      for (const receipt of chat.action_results || []) saveReceipt(session, receipt, turn);
+      status(session, "已收到回复");
     } catch (error) {
       turn.error = error.message;
-      clear(turn.reply).append(el("p", error.message, "error"), el("p", "未自动重发；已发生的业务动作请先核对回执。", "meta"));
-      session.status = error.message;
+      status(session, "本轮未完成");
     } finally {
-      turn.pending = false; setBusy(false); displaySession();
-      if (turn.node.scrollIntoView) turn.node.scrollIntoView({block: "nearest", behavior: "auto"});
+      turn.pending = false;
+      setBusy(false);
+      displaySession(true);
     }
   }
 
-  function applyScenarios(scenarios) {sceneList = scenarios; renderScenarios();}
-
-  function initCredentials() {
-    try {
-      const injected = credentials.applyWindowCredentials() || credentials.applyFragmentCredentials();
-      if (injected) {
-        injectedIdentities = injected;
-        const select = $("identity"); clear(select);
-        const blank = el("option", "选择身份"); blank.value = ""; select.append(blank);
-        credentials.fillIdentityOptions(injected);
-        // Re-entry with a fresh ticket must not overwrite credentials already bound to conversations.
-        const session = active(); if (session) $("customer-token").value = session.token;
-      }
-      return injected;
-    } catch (error) {
-      $("credential-source").textContent = "凭据自动填入失败：" + error.message;
-      return null;
+  function initCredentials(fromHash = false) {
+    const injected = fromHash ? credentials.applyFragmentCredentials()
+      : credentials.applyWindowCredentials() || credentials.applyFragmentCredentials();
+    if (!injected) return;
+    identities = injected;
+    const select = clear($("identity"));
+    const blank = el("option", "选择演示身份"); blank.value = ""; select.append(blank);
+    credentials.fillIdentityOptions(injected);
+    if (active()) {
+      select.value = active().userId;
+      $("customer-token").value = active().token;
     }
   }
 
   function bind() {
-    if (typeof addEventListener === "function") addEventListener("hashchange", initCredentials);
+    if (typeof addEventListener === "function") addEventListener("hashchange", () => initCredentials(true));
     $("chat-form").addEventListener("submit", submitTurn);
-    $("message").addEventListener("input", saveDraft);
+    $("message").addEventListener("input", () => {saveDraft(); updateSendButton();});
     $("customer-token").addEventListener("input", () => {
-      const session = active();
-      if (!busy && session) {session.token = customerToken(); $("composer-hint").textContent = "当前对话凭据已更新；身份仍由服务端验证。";}
+      if (!busy && active()) active().token = $("customer-token").value.trim();
     });
     $("identity").addEventListener("change", event => {
-      const chosen = event.target.selectedOptions && event.target.selectedOptions[0];
-      const name = chosen && chosen.getAttribute("data-identity");
-      if (name) createConversation(name);
+      if (busy) return;
+      const user = event.target.value;
+      if (!Object.hasOwn(users, user)) return;
+      const latest = [...conversations].reverse().find(item => item.userId === user);
+      if (latest) switchConversation(latest.id);
+      else createConversation(user);
     });
-    const openPicker = () => {if (!busy) $("conversation-picker").showModal();};
-    $("new-conversation").addEventListener("click", openPicker);
-    $("start-first").addEventListener("click", openPicker);
+    for (const id of ["new-conversation", "start-first"]) {
+      $(id).addEventListener("click", () => {if (!busy) $("conversation-picker").showModal();});
+    }
     $("choose-customer-1").addEventListener("click", () => createConversation("customer-1"));
     $("choose-customer-2").addEventListener("click", () => createConversation("customer-2"));
     $("cancel-conversation").addEventListener("click", () => $("conversation-picker").close());
+    $("open-scenarios").addEventListener("click", () => {
+      if (!busy && active()) {renderScenarios(active()); $("scenario-picker").showModal();}
+    });
+    $("close-scenarios").addEventListener("click", () => $("scenario-picker").close());
     displaySession();
     if (!config) return;
-    fetch("/demo-assets/scenarios-v2.json")
-      .then(r => {if (!r.ok) throw new Error("场景加载失败"); return r.json();})
-      .then(manifest => {
-        if (!manifest || manifest.version !== config.scenario_version || !Array.isArray(manifest.scenarios)) {
-          throw new Error("场景版本不匹配，未加载预设按钮。");
-        }
-        applyScenarios(manifest.scenarios);
-      }).catch(error => {sceneError = error.message; $("status").textContent = sceneError; renderScenarios();});
+    fetch("/demo-assets/scenarios-v2.json").then(response => {
+      if (!response.ok) throw new Error("场景加载失败");
+      return response.json();
+    }).then(manifest => {
+      if (manifest.version !== config.scenario_version || !Array.isArray(manifest.scenarios)) {
+        throw new Error("场景版本与本次演示不一致。");
+      }
+      scenes = manifest.scenarios;
+      if ($("scenario-picker").open) renderScenarios(active());
+    }).catch(error => {
+      sceneError = error.message;
+      if ($("scenario-picker").open) renderScenarios(active());
+    });
   }
 
-  root.CartCareDemo = {view, renderTurn, parseSseFrames, progressLine,
-    decodeCredentials: credentials.decodeCredentials, applyInjectedCredentials: credentials.applyWindowCredentials,
-    submitTurn, applyScenarios, createConversation, switchConversation, activeConversationId: () => activeId};
-  initCredentials(); bind();
+  root.CartCareDemo = {submitTurn, createConversation, switchConversation,
+    activeConversationId: () => activeId, businessLookup};
+  initCredentials();
+  bind();
 })(typeof globalThis !== "undefined" ? globalThis : this);

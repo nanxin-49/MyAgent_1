@@ -13,9 +13,9 @@ uv sync --locked --dev
 uv run python scripts/start_demo.py --open-console
 ```
 
-默认是无密钥的 **scripted 模式**：按预设脚本生成模型工具请求，再由实际 Agent Runtime、Provider、Policy、Redis 与 Chroma 执行。它验证应用链路，不衡量真实模型能力。用户端只允许选择预设输入，两端都会标注模式。
+默认是无密钥的 **scripted 模式**。预设脚本生成模型工具请求，再由实际 Agent Runtime、Provider、Policy、Redis 与 Chroma 执行。此模式用于验证应用链路。用户端从五组演示场景选择预设输入。
 
-启动器生成当天业务 fixture 与临时身份，创建本次专属 Redis/Chroma，打印用户端 `/demo` 与商家端 `/console` 链接。链接包含演示凭据，仅供本机使用。Ctrl+C 停止 API 并清理本次专属容器和网络。需要用户自行配置的真实模型时显式传 `--mode real`；环境配置、已有服务与无浏览器运行方式见 [运行与部署](docs/operations.md)。
+启动器生成当天业务 fixture 与临时身份，创建本次专属 Redis/Chroma，并打印客户 `/demo`、商家 `/console` 和开发者 `/dev/trace` 的独立链接。链接包含各页面的临时权限，仅供本机使用。Ctrl+C 停止 API 并清理本次专属容器和网络。真实模型需要显式传 `--mode real` 并自行配置。 [运行与部署](docs/operations.md)
 
 ## 可观察的业务链路
 

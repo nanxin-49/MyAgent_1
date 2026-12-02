@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>CartCare · 开发者观测</title>
+<link rel="stylesheet" href="/demo-assets/style.css?v=desktop-1">
+<script defer src="/demo-assets/app/core.js?v=desktop-1"></script>
+<script defer src="/demo-assets/app/trace.js?v=desktop-1"></script>
+</head>
+<body class="trace-page">
+<header class="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">C</span><div>CartCare <small>开发者观测</small></div></div>
+  <nav class="top-links" aria-label="工作区"><a href="/demo">客户客服</a><a href="/console">商家工作台 ↗</a></nav>
+</header>
+<main class="trace-layout">
+  <aside class="trace-sidebar">
+    <div class="trace-rail-head"><h1>执行记录</h1><button id="refresh-traces" class="btn icon-btn" type="button" title="刷新记录" aria-label="刷新记录">↻</button></div>
+    <form id="trace-search" class="trace-search"><label class="sr-only" for="request-search">Request ID</label><input id="request-search" placeholder="查找 Request ID"><button class="btn" type="submit">查找</button></form>
+    <div id="traces" class="trace-list" aria-label="最近执行记录"></div>
+    <details id="manual-credentials" class="advanced-debug">
+      <summary>管理员连接</summary>
+      <p id="credential-source" class="meta">使用开发者启动链接或填写管理员凭据。</p>
+      <form id="trace-connect"><label>管理员凭据<input id="admin-token" type="password" autocomplete="off"></label>
+      <button type="submit" class="btn">连接</button></form>
+    </details>
+  </aside>
+  <section class="trace-main" aria-label="执行详情">
+    <div id="trace-status" class="inline-status" role="status"></div>
+    <div id="trace-detail"></div>
+  </section>
+</main>
+</body>
+</html>

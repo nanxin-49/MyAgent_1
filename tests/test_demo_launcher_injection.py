@@ -18,6 +18,8 @@ from fastapi.testclient import TestClient
 from api import main
 
 TICKET = "t" * 43
+CONSOLE_TICKET = "m" * 43
+TRACE_TICKET = "d" * 43
 TOKENS = {"customer-1": "cust-1-token", "customer-2": "cust-2-token",
           "reviewer": "reviewer-token", "admin": "admin-token"}
 MARKER = "window.__CARTCARE_DEMO_CREDENTIALS__"
@@ -25,7 +27,10 @@ MARKER = "window.__CARTCARE_DEMO_CREDENTIALS__"
 
 @pytest.fixture()
 def launched(monkeypatch):
-    monkeypatch.setenv("CARTCARE_DEMO_LAUNCH", json.dumps({"ticket": TICKET, "tokens": TOKENS}))
+    monkeypatch.setenv("CARTCARE_DEMO_LAUNCH", json.dumps({
+        "tickets": {"demo": TICKET, "console": CONSOLE_TICKET, "trace": TRACE_TICKET},
+        "tokens": TOKENS,
+    }))
 
 
 def client():
@@ -37,19 +42,33 @@ def test_matching_ticket_inlines_the_credentials(launched):
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert MARKER in response.text
-    for token in TOKENS.values():
-        assert token in response.text
+    for role, token in TOKENS.items():
+        assert (token in response.text) == role.startswith("customer")
     # The page itself is still served intact.
     assert 'id="identity"' in response.text
 
 
-def test_console_page_gets_the_same_ticket_treatment(launched):
-    response = client().get("/console", params={"t": TICKET})
+def test_console_only_gets_reviewer_credential(launched):
+    response = client().get("/console", params={"t": CONSOLE_TICKET})
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert MARKER in response.text
     assert "商家端控制台" in response.text
+    assert TOKENS["reviewer"] in response.text and TOKENS["admin"] not in response.text
+    assert TOKENS["customer-1"] not in response.text
     assert MARKER not in client().get("/console").text
+    assert MARKER not in client().get("/console", params={"t": TICKET}).text
+
+
+def test_developer_shell_only_receives_admin_credential_with_its_own_ticket(launched):
+    for ticket in ("", TICKET, CONSOLE_TICKET):
+        page = client().get("/dev/trace", params={"t": ticket})
+        assert page.status_code == 200 and MARKER not in page.text
+    page = client().get("/dev/trace", params={"t": TRACE_TICKET})
+    assert page.status_code == 200
+    assert page.headers["cache-control"] == "no-store"
+    assert MARKER in page.text and TOKENS["admin"] in page.text
+    assert TOKENS["customer-1"] not in page.text and TOKENS["reviewer"] not in page.text
 
 
 def test_page_without_the_ticket_carries_no_credentials(launched):

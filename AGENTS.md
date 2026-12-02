@@ -15,10 +15,10 @@ CartCare 是自研 Harness 与一个电商客服 Agent。商城、支付、退�
 | 项 | 当前约束 |
 | --- | --- |
 | Python / uv | Python 3.12；依赖真相 `pyproject.toml` + `uv.lock`，CI 固定 uv 0.12.19 |
-| 前端 | 原生 JS，无构建与 npm 依赖；Node 24 跑两端 UI 测试 |
+| 前端 | 原生 JS，无构建与 npm 依赖；Node 24 跑桌面 Demo 的 UI 测试 |
 | 服务 | Redis 与外部 Chroma HTTP；禁止嵌入式 Chroma fallback |
 | 模型 | Anthropic 兼容；示例模型 deepseek-flash，真实调用需用户另行授权 |
-| 主入口 | `api/main.py:app`；`/demo` 用户端，`/console` 商家端，admin `/trace/view` |
+| 主入口 | `api/main.py:app`；`/demo` 客户端，`/console` 商家端，`/dev/trace` 开发者界面及管理员 Trace API |
 | 身份 | 服务端 Principal；默认拒绝，本机启动器签发回环临时身份 |
 | 工具缓存 | pytest `.pytest_cache/`；uv 默认缓存；旧 cash 忽略文件不自动清理 |
 
@@ -36,7 +36,7 @@ CartCare 是自研 Harness 与一个电商客服 Agent。商城、支付、退�
 | `mcp/` | 自研知识库/工具管理层；正式种子与 approval 字节保护必须保留 |
 | `memory/` | Redis 工作记忆/摘要、Chroma 长期记录与确定性记忆策略 |
 | `monitor/` | 运行观测；单 Agent 路由指标为 N/A |
-| `demo/`、`scripts/` | 零构建两端页面、本机启动、动态 fixture、临时身份和预检 |
+| `demo/`、`scripts/` | 零构建客户、商家和开发者页面，本机启动、动态 fixture、临时身份和预检 |
 | `demo/scenarios_v2.py`、`demo/scripted_client.py`、`demo/scripted_runtime.py`、`demo/isolated_services.py` | v2 场景/fixture 同源、脚本 SDK、安全启动与专属依赖；生产 uvicorn 不安装脚本 SDK |
 | `mcp_server/` | 官方 MCP SDK 独立 uv 项目、独立 venv/锁；通过 HTTP 窄桥调应用 |
 | `skills/` | 启动时加载的解释/参数收集指导，不代替事实、Policy 或审批 |

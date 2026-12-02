@@ -27,8 +27,26 @@
     return JSON.stringify(value, null, 2);
   }
 
-  function json(parent, title, data) {
-    parent.append(el("h4", title), el("pre", pretty(data)));
+  const ACTION_STATUS = {
+    awaiting_approval: ["待商家审批", "pending"],
+    approved: ["已批准", "pending"], executing: ["处理中", "pending"], pending: ["处理中", "pending"],
+    completed: ["已完成", "success"], rejected: ["已拒绝", "danger"], failed: ["未完成", "danger"],
+    partial_completed: ["部分完成", "pending"],
+  };
+
+  function actionBadge(status) {
+    const [label, tone] = ACTION_STATUS[status] || ["状态未确认", "neutral"];
+    return el("span", label, "badge " + tone);
+  }
+
+  function actionLabel(kind) {
+    return {request_refund: "退款申请", refund: "退款申请",
+      request_cancel_order: "取消订单", cancel_order: "取消订单"}[kind] || "售后申请";
+  }
+
+  function formatTime(value) {
+    const date = new Date(value || "");
+    return Number.isFinite(date.getTime()) ? date.toLocaleString("zh-CN", {hour12: false}) : "—";
   }
 
   // ── SSE ──────────────────────────────────────────────────────────────────
@@ -51,23 +69,6 @@
     return {frames, rest};
   }
 
-  /** One line per progress frame. Never renders answer text. */
-  function progressLine(frame) {
-    const d = frame.data || {};
-    switch (frame.event) {
-      case "request": return `已受理 · ${d.request_id}`;
-      case "step": return `第 ${d.step} 步 · ${d.phase === "started" ? "调用模型" : "模型返回"}` +
-        (d.latency_ms === null || d.latency_ms === undefined ? "" : ` · ${d.latency_ms} ms`);
-      case "tool": return `调用工具 ${d.tool_name} · ${d.risk_level} · ` +
-        (d.success ? "成功" : (d.error_code || "失败"));
-      case "policy": return `策略判定 ${d.decision} · ${d.status}`;
-      case "approval": return `等待人工审批 · ${d.action_id}`;
-      case "stop": return `停止原因 ${d.stop_reason}`;
-      case "answer": return "回答已生成（已通过一致性检查）";
-      default: return frame.event;
-    }
-  }
-
   // ── HTTP ─────────────────────────────────────────────────────────────────
   async function request(path, body, token) {
     const headers = {"Content-Type": "application/json"};
@@ -79,7 +80,12 @@
     try { data = JSON.parse(text); } catch {
       throw new Error(`HTTP ${response.status}: ${text.slice(0, 200)}`);
     }
-    if (!response.ok) throw new Error(`HTTP ${response.status}: ${pretty(data.detail || data)}`);
+    if (!response.ok) {
+      const detail = data.detail || data;
+      const error = new Error(`HTTP ${response.status}: ${typeof detail === "string" ? detail : detail.message || pretty(detail)}`);
+      error.status = response.status;
+      throw error;
+    }
     return data;
   }
 
@@ -134,7 +140,13 @@
   function applyWindowCredentials() {
     const creds = typeof root.window !== "undefined" ? root.window.__CARTCARE_DEMO_CREDENTIALS__ : null;
     if (!creds) return null;
-    return applyCredentials(creds, "启动脚本已注入一次性凭据，无需粘贴。");
+    if (root.history && root.location && root.location.search) {
+      const query = new URLSearchParams(root.location.search);
+      query.delete("t");
+      root.history.replaceState(null, "", root.location.pathname +
+        (query.size ? "?" + query : "") + (root.location.hash || ""));
+    }
+    return applyCredentials(creds, "已连接本次演示身份。");
   }
 
   /** Fallback: `#demo-creds=<base64url>` in the URL. */
@@ -158,18 +170,19 @@
   function fillIdentityOptions(creds) {
     const select = root.document.getElementById("identity");
     if (!select || !creds) return;
-    for (const [name, token] of Object.entries(creds)) {
+    for (const name of Object.keys(creds)) {
       if (!name.startsWith("customer-")) continue;
-      const option = el("option", name);
-      option.value = token;
+      const option = el("option", name === "customer-1" ? "演示用户 A" : "演示用户 B");
+      option.value = name;
       option.setAttribute("data-identity", name);
       select.append(option);
     }
   }
 
-  CartCare.dom = {el, clear, pretty, json};
-  CartCare.sse = {parseSseFrames, progressLine};
+  CartCare.dom = {el, clear, pretty};
+  CartCare.sse = {parseSseFrames};
   CartCare.api = {request, streamChat};
+  CartCare.business = {actionBadge, actionLabel, formatTime};
   CartCare.credentials = {
     decodeCredentials, applyCredentials, applyWindowCredentials,
     applyFragmentCredentials, fillIdentityOptions,
@@ -177,6 +190,6 @@
   CartCare.demoConfig = config;
   const modeNote = root.document.getElementById("demo-mode");
   if (modeNote && config) modeNote.textContent = config.mode === "scripted"
-    ? "脚本模型演示 · 无真实模型请求" : "真实模型模式 · 由用户配置";
+    ? "模拟业务 · 脚本演示" : "模拟业务 · 真实模型";
   root.CartCare = CartCare;
 })(typeof globalThis !== "undefined" ? globalThis : this);

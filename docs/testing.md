@@ -31,9 +31,9 @@ Python 固定 3.12；Node 固定 24，无 npm 依赖和构建步骤。pytest 从
 
 `uv run python scripts/start_demo.py --open-console` 默认使用 scripted SDK、实际 Redis/Chroma 与主线业务实现。无需 `.env` 或模型密钥；默认创建专属容器，正常退出清理。选择 11 个预设场景可检查回执与现有 Trace，审批场景可在商家端审核后回用户端恢复。详细启动、隔离与重置语义见 [运行说明](operations.md)。
 
-`test_scripted_demo.py` 在内存隔离业务状态上验证脚本交错调用、场景/fixture 匹配、真实 Provider/Policy/ActionService 门控、默认模式及服务所有权清理；Node 测试验证模式、只读输入、场景过滤、不同用户及同用户多会话隔离、草稿恢复、发送期间禁止切换/重复提交、缺凭据与 HTTP/SSE 失败保留、Trace 不可用时保留回复及业务回执、安全文本渲染、客户刷新/Checkpoint 恢复和商家审批/拒绝。它们不等同于真实 Redis/Chroma HTTP 联调或浏览器验收。scripted 政策场景使用正式政策文本构造固定检索查询，仅证明检索和引用链路，不衡量自然语言检索质量。
+`test_scripted_demo.py` 验证脚本与 fixture 匹配、业务门控和服务所有权清理。Node 测试覆盖场景过滤、身份与会话隔离、草稿恢复、SSE 和错误反馈、业务卡片与 Checkpoint 恢复、商家审批和拒绝，以及开发者 Trace 的状态对照和授权。scripted 政策场景使用正式政策文本构造固定检索查询，用于检查检索和引用链路。
 
-真实模型须显式 `--mode real`，不能用 scripted 通过率宣称真实模型质量。用户端现提供内存会话列表；实时 admin Trace 扩展、商家端重设计和 Playwright 自动化回归仍属于后续范围，当前 CI 运行 Python/Node 回归。
+真实模型须显式 `--mode real`。桌面验收覆盖 1280×800 和 1440×900 的客户、商家与开发者工作区。CI 运行 Python 和 Node 回归。浏览器联调使用单独启动的隔离实例，验证审批、拒绝、恢复以及 Trace 管理员权限。
 
 ## 真实服务（opt-in）
 

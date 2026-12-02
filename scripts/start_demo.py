@@ -113,6 +113,7 @@ def build_parser():
     parser.add_argument("--no-docker", action="store_true", help="use explicitly selected scripted services")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--open-console", action="store_true")
+    parser.add_argument("--open-trace", action="store_true")
     parser.add_argument("--fixture", type=Path, help="new output file; existing files are never overwritten")
     parser.add_argument("--scenarios", type=Path, help="new scenario output file")
     parser.add_argument("--redis-url", help="explicit loopback Redis URL for scripted --no-docker")
@@ -121,7 +122,7 @@ def build_parser():
     return parser
 
 
-def build_launch_env(args, fixture, identities, tokens, ticket, run_id, *, redis_url=None, chroma_port=None):
+def build_launch_env(args, fixture, identities, tokens, tickets, run_id, *, redis_url=None, chroma_port=None):
     config = {"mode": args.mode, "scenario_version": VERSION, "run_id": run_id}
     env = clean_environment()
     env.update({
@@ -133,7 +134,7 @@ def build_launch_env(args, fixture, identities, tokens, ticket, run_id, *, redis
         "CARTCARE_ACTION_PREFIX": "ui-" + run_id + "-actions",
         "CARTCARE_CHECKPOINT_PREFIX": "ui-" + run_id + "-checkpoints",
         "CARTCARE_DEMO_MODE": args.mode,
-        "CARTCARE_DEMO_LAUNCH": json.dumps({"ticket": ticket, "tokens": tokens, "config": config}),
+        "CARTCARE_DEMO_LAUNCH": json.dumps({"tickets": tickets, "tokens": tokens, "config": config}),
         "REDIS_URL": redis_url,
         "CHROMA_HOST": args.chroma_host or "127.0.0.1",
         "CHROMA_PORT": str(chroma_port),
@@ -209,8 +210,8 @@ def main(argv=None) -> int:
                 redis_url, chroma_port = services.redis_url, services.chroma_port
             write_fixture(fixture, scenarios)
             tokens, identities = make_credentials()
-            ticket = launch_ticket()
-            env = build_launch_env(args, fixture, identities, tokens, ticket, run_id,
+            tickets = {name: launch_ticket() for name in ("demo", "console", "trace")}
+            env = build_launch_env(args, fixture, identities, tokens, tickets, run_id,
                                    redis_url=redis_url, chroma_port=chroma_port)
             log = ROOT / "logs" / f"demo-{run_id}.log"
             log.parent.mkdir(parents=True, exist_ok=True)
@@ -237,14 +238,19 @@ def main(argv=None) -> int:
             if not wait_ready(base, proc):
                 say("API 未就绪，请查看本次 logs/demo-<run_id>.log；未回退到其他服务或模型。")
                 return 1
-            demo_url, console_url = f"{base}/demo?t={ticket}", f"{base}/console?t={ticket}"
+            demo_url = f"{base}/demo?t={tickets['demo']}"
+            console_url = f"{base}/console?t={tickets['console']}"
+            trace_url = f"{base}/dev/trace?t={tickets['trace']}"
             say("用户端：" + demo_url)
             say("商家端：" + console_url)
+            say("开发者观测：" + trace_url)
             say("链接仅供本机使用；新会话不重置订单；按 Ctrl+C 停止。")
             if not args.no_browser:
                 webbrowser.open(demo_url)
                 if args.open_console:
                     webbrowser.open(console_url)
+                if args.open_trace:
+                    webbrowser.open(trace_url)
             while proc.poll() is None:
                 time.sleep(.5)
             return proc.returncode or 0
