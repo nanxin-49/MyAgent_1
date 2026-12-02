@@ -131,7 +131,7 @@ def test_scripted_launch_never_uses_the_legacy_dotenv_service_probe(monkeypatch,
     tokens, identities = credentials()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "must-not-survive")
     monkeypatch.setenv("CARTCARE_DEMO_CREDENTIALS", "stale")
-    monkeypatch.setattr(start_demo, "server_env", lambda *a, **k: pytest.fail("legacy dotenv probe called"))
+    monkeypatch.setattr("demo.local_env.server_env", lambda *a, **k: pytest.fail("legacy dotenv probe called"))
     env = start_demo.build_launch_env(args, tmp_path / "business.json", identities, tokens, "t" * 43,
                                     "a" * 32, redis_url="redis://127.0.0.1:12345/0", chroma_port=12346)
     assert env["ANTHROPIC_API_KEY"] == "scripted-no-real-key"

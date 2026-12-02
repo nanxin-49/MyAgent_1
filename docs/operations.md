@@ -36,7 +36,15 @@ scripted 模式的 `--no-docker` 必须显式指定回环 `--redis-url` 与 `--c
 uv run python scripts/start_demo.py --mode real --open-console
 ```
 
-模型采用 Anthropic 兼容协议，是否可用由服务商与配置决定。real 模式允许自由输入，沿用本机配置与 Redis 探测；默认启动 Compose Redis/Chroma，`--no-docker` 可跳过。Ctrl+C 仅停止 API，保留用户管理的服务和数据。此命令会产生真实模型调用；Agent 仍须另获授权和预算，不能因命令列在文档里自动调用。不要提交、打印或在报告里输出凭据。
+模型采用 Anthropic 兼容协议。real 模式允许自由输入，每轮启动专属 Redis/Chroma，退出时先停止 API 再清理本轮容器和网络。子进程从本机 `.env` 只取模型配置项，存储端点由启动器指定。Docker 或依赖启动失败时终止启动。real 模式要求 Docker，`--no-docker` 和自定义 Redis/Chroma 端点仅用于 scripted 模式。
+
+使用带预算的 DeepSeek Flash 验收入口时，指定账本路径：
+
+```bash
+uv run python scripts/start_demo.py --mode real --ledger data/demo/acceptance-usage.jsonl --open-console
+```
+
+账本累计最多 30 次 SDK 请求和 5 美元费用上界，包含客服和 RAG 调用。同一个账本只允许一个验收进程使用，重启后继续记账。传输失败保留全额预留。Usage 缺失、格式无效或超出本次预留时，丢弃响应、停止当前轮的剩余工具，并停止该账本的后续模型请求。RAG 查询改写或重排遇到此类异常时也终止当前轮。重启时发现未结算的预留也会拒绝继续调用。保留现有账本供复查。本机配置和预算须在用户实际启动真实验收前确认，避免提交或输出凭据。
 
 ## 手工启动
 

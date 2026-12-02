@@ -5,6 +5,10 @@ import time
 model_events = ContextVar("cartcare_model_events", default=None)
 
 
+class ModelAccountingError(RuntimeError):
+    """Stop the turn when the model response cannot be safely accounted for."""
+
+
 class ObservedClient:
     def __init__(self, client, stage):
         self._client, self.stage = client, stage

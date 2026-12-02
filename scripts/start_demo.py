@@ -3,14 +3,13 @@
     uv run python scripts/start_demo.py --open-console
     uv run python scripts/start_demo.py --mode real --open-console
 
-Scripted mode owns disposable loopback Redis/Chroma and removes them on exit.
-Real mode retains the user's explicitly configured model/service environment.
+Both modes start disposable loopback Redis/Chroma by default.
+Use --mode real --ledger PATH for metered model acceptance.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 import time
@@ -23,9 +22,9 @@ if str(ROOT) not in sys.path:
 
 import httpx
 
-from demo.local_env import compose_host_port, server_env
 from demo.scenarios_v2 import VERSION, prepare as prepare_fixture
 from demo.print_credentials import credentials as make_credentials
+from demo.scripted_runtime import clean_environment
 
 
 def say(message: str = "") -> None:
@@ -49,27 +48,6 @@ def credential_fragment(tokens: dict) -> str:
                           "reviewer": tokens["reviewer"],
                           "admin": tokens["admin"]}, ensure_ascii=False)
     return base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii").rstrip("=")
-
-
-def ensure_containers(skip: bool) -> None:
-    if skip:
-        say("[1/5] 跳过 Docker（--no-docker）")
-        return
-    say("[1/5] 启动 Redis / Chroma 容器")
-    if shutil.which("docker") is None:
-        say("      未找到 docker，跳过；若 /ready 失败请手动启动依赖")
-        return
-    result = subprocess.run(["docker", "compose", "up", "-d", "redis", "chromadb"],
-                            cwd=str(ROOT), capture_output=True, text=True,
-                            encoding="utf-8", errors="replace")
-    if result.returncode != 0:
-        say("      docker compose 失败，继续尝试启动服务：")
-        say("      " + (result.stderr or result.stdout).strip().splitlines()[-1][:200])
-        return
-    # compose publishes ${REDIS_PORT:-6379}; report what it actually mapped instead
-    # of assuming the historical 16379.
-    published = compose_host_port()
-    say(f"      已就绪（Redis 宿主机端口 {published if published else '未解析到，稍后按候选探测'}）")
 
 
 def write_fixture(fixture: Path, scenarios: Path) -> None:
@@ -131,7 +109,8 @@ def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("scripted", "real"), default="scripted")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--no-docker", action="store_true", help="use explicitly selected services")
+    parser.add_argument("--ledger", type=Path, help="meter a real-model acceptance run")
+    parser.add_argument("--no-docker", action="store_true", help="use explicitly selected scripted services")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--open-console", action="store_true")
     parser.add_argument("--fixture", type=Path, help="new output file; existing files are never overwritten")
@@ -144,36 +123,40 @@ def build_parser():
 
 def build_launch_env(args, fixture, identities, tokens, ticket, run_id, *, redis_url=None, chroma_port=None):
     config = {"mode": args.mode, "scenario_version": VERSION, "run_id": run_id}
-    extra = {"CARTCARE_ACTION_PREFIX": "ui-" + run_id + "-actions",
-             "CARTCARE_CHECKPOINT_PREFIX": "ui-" + run_id + "-checkpoints",
-             "CARTCARE_DEMO_MODE": args.mode,
-             "CARTCARE_DEMO_LAUNCH": json.dumps({"ticket": ticket, "tokens": tokens, "config": config})}
+    env = clean_environment()
+    env.update({
+        "APP_ENV": "development",
+        "API_HOST": "127.0.0.1",
+        "CARTCARE_AUTH_MODE": "demo",
+        "CARTCARE_DEMO_CREDENTIALS": json.dumps(identities),
+        "CARTCARE_BUSINESS_FIXTURE": str(fixture.resolve()),
+        "CARTCARE_ACTION_PREFIX": "ui-" + run_id + "-actions",
+        "CARTCARE_CHECKPOINT_PREFIX": "ui-" + run_id + "-checkpoints",
+        "CARTCARE_DEMO_MODE": args.mode,
+        "CARTCARE_DEMO_LAUNCH": json.dumps({"ticket": ticket, "tokens": tokens, "config": config}),
+        "REDIS_URL": redis_url,
+        "CHROMA_HOST": args.chroma_host or "127.0.0.1",
+        "CHROMA_PORT": str(chroma_port),
+        "PROMETHEUS_PORT": "0",
+    })
     if args.mode == "scripted":
-        from demo.scripted_runtime import clean_environment
-        env = clean_environment()
-        env.update({"APP_ENV": "development", "API_HOST": "127.0.0.1", "CARTCARE_AUTH_MODE": "demo",
-                    "CARTCARE_DEMO_CREDENTIALS": json.dumps(identities),
-                    "CARTCARE_BUSINESS_FIXTURE": str(fixture.resolve()),
-                    "REDIS_URL": redis_url, "CHROMA_HOST": args.chroma_host or "127.0.0.1",
-                    "CHROMA_PORT": str(chroma_port), "PROMETHEUS_PORT": "0", "CARTCARE_INTENT_LABELS": "0",
-                    "ANTHROPIC_API_KEY": "scripted-no-real-key", "ANTHROPIC_MODEL": "cartcare-scripted-v2",
-                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:1", **extra})
-        return env
-    env = server_env(fixture, identities, redis_url=redis_url, extra=extra)
-    if args.chroma_host:
-        env["CHROMA_HOST"] = args.chroma_host
-    if chroma_port:
-        env["CHROMA_PORT"] = str(chroma_port)
+        env.update(CARTCARE_INTENT_LABELS="0", ANTHROPIC_API_KEY="scripted-no-real-key",
+                   ANTHROPIC_MODEL="cartcare-scripted-v2", ANTHROPIC_BASE_URL="http://127.0.0.1:1")
     return env
 
 
-def main() -> int:
+def main(argv=None) -> int:
     from contextlib import ExitStack
     import uuid
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
+    if args.ledger is not None and args.mode != "real":
+        parser.error("--ledger requires --mode real")
+    if args.mode == "real" and (args.no_docker or any(
+            value is not None for value in (args.redis_url, args.chroma_host, args.chroma_port))):
+        parser.error("real mode always creates isolated Redis/Chroma; storage overrides are disabled")
     if args.mode == "scripted" and args.no_docker and not (args.redis_url and args.chroma_port):
         parser.error("scripted --no-docker requires --redis-url and --chroma-port; shared services are never auto-detected")
     if args.mode == "scripted":
@@ -199,6 +182,9 @@ def main() -> int:
     scenarios = args.scenarios or directory / "scenarios.json"
     if fixture.resolve() == scenarios.resolve() or fixture.exists() or scenarios.exists():
         parser.error("fixture/scenario output paths must be distinct new files")
+    ledger_path = args.ledger.resolve() if args.ledger is not None else None
+    if ledger_path in (fixture.resolve(), scenarios.resolve()):
+        parser.error("ledger path must differ from the fixture and scenarios")
     say("CartCare · " + ("脚本模型演示（无模型请求）" if args.mode == "scripted" else "真实模型模式（由用户配置）"))
     proc = None
     try:
@@ -212,13 +198,15 @@ def main() -> int:
                     previous = signal.signal(signum, interrupt)
                     stack.callback(signal.signal, signum, previous)
             redis_url, chroma_port = args.redis_url, args.chroma_port
-            if args.mode == "scripted" and not args.no_docker:
+            if ledger_path is not None:
+                from demo.acceptance_budget import Ledger
+
+                stack.enter_context(Ledger(ledger_path).claim())
+            if not args.no_docker:
                 from demo.isolated_services import IsolatedServices
                 say("启动本次专属 Redis/Chroma；退出时只清理本次服务…")
                 services = stack.enter_context(IsolatedServices(run_id))
                 redis_url, chroma_port = services.redis_url, services.chroma_port
-            elif args.mode == "real":
-                ensure_containers(args.no_docker)
             write_fixture(fixture, scenarios)
             tokens, identities = make_credentials()
             ticket = launch_ticket()
@@ -227,10 +215,14 @@ def main() -> int:
             log = ROOT / "logs" / f"demo-{run_id}.log"
             log.parent.mkdir(parents=True, exist_ok=True)
             handle = stack.enter_context(log.open("w", encoding="utf-8", buffering=1))
-            command = ([sys.executable, "-B", "-m", "demo.scripted_runtime", "--port", str(args.port)]
-                       if args.mode == "scripted" else
-                       [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1",
-                        "--port", str(args.port), "--log-level", "info"])
+            if args.mode == "scripted":
+                command = [sys.executable, "-B", "-m", "demo.scripted_runtime", "--port", str(args.port)]
+            else:
+                command = [sys.executable, "-B", "-c",
+                           "import sys; from demo.acceptance_runtime import _serve; "
+                           "_serve(int(sys.argv[1]), *sys.argv[2:])", str(args.port)]
+                if ledger_path is not None:
+                    command.append(str(ledger_path))
             proc = subprocess.Popen(command, cwd=str(ROOT), env=env, stdout=handle, stderr=subprocess.STDOUT)
             # Stop the API before closing logs or disposing its storage, including on Ctrl+C.
             def stop():

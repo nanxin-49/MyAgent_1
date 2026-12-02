@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from anthropic import AsyncAnthropic
 
 from core.llm_utils import extract_text_content
+from core.model_observation import ModelAccountingError
 from core.tool_contract import RetryPolicy, RiskLevel, ToolValidationError, execute_tool, validate_tool_input
 from mcp.rag_contract import RetrievalHit, RetrievalStatus
 
@@ -373,6 +374,8 @@ class MCPToolManager:
             queries = json.loads(raw[s:e])
             # 原始查询也保留，去重
             return list(dict.fromkeys([query] + queries))
+        except ModelAccountingError:
+            raise
         except Exception as ex:
             logger.warning(f"查询改写失败，使用原始查询: {ex}")
             return [query]
@@ -410,6 +413,8 @@ class MCPToolManager:
         seen, merged, low_confidence = set(), [], []
         degraded = False
         for r in results:
+            if isinstance(r, ModelAccountingError):
+                raise r
             if not isinstance(r, ToolResult):
                 degraded = True
                 continue
@@ -518,6 +523,8 @@ class MCPToolManager:
             ), timeout=timeout_s)
         except TimeoutError:
             return RerankResult(items[:top_k], False, "timeout_fallback")
+        except ModelAccountingError:
+            raise
         except Exception:
             return RerankResult(items[:top_k], False, "service_error_fallback")
         try:

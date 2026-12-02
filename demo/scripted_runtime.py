@@ -11,8 +11,9 @@ import weakref
 
 def clean_environment(source=None):
     env = dict(os.environ if source is None else source)
-    prefixes = ("ANTHROPIC_", "OPENAI_", "CARTCARE_", "ECHOMIND_", "CHROMA_", "DEMO_REDIS_")
-    names = {"REDIS_URL", "REDIS_PASSWORD", "APP_ENV", "API_HOST", "API_PORT", "PROMETHEUS_PORT",
+    prefixes = ("ANTHROPIC_", "OPENAI_", "CARTCARE_", "ECHOMIND_", "CHROMA_", "REDIS_",
+                "DEMO_REDIS_", "DEMO_CHROMA_")
+    names = {"APP_ENV", "API_HOST", "API_PORT", "PROMETHEUS_PORT",
              "ALERT_WEBHOOK_URL", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
              "PYTEST_PLUGINS", "PYTEST_ADDOPTS"}
     for key in list(env):
@@ -23,14 +24,19 @@ def clean_environment(source=None):
 
 
 @contextmanager
-def scripted_sdk():
-    """Scoped SDK replacement; never install the fake into the production bootstrap."""
-    from demo.scripted_client import ScriptedClient
+def without_dotenv():
     with patch("dotenv.load_dotenv", return_value=False), \
          patch("dotenv.main.load_dotenv", return_value=False), \
          patch("dotenv.dotenv_values", return_value={}), \
-         patch("dotenv.main.dotenv_values", return_value={}), \
-         patch("agents.support_agent.AsyncAnthropic", ScriptedClient), \
+         patch("dotenv.main.dotenv_values", return_value={}):
+        yield
+
+
+@contextmanager
+def scripted_sdk():
+    """Scoped SDK replacement; never install the fake into the production bootstrap."""
+    from demo.scripted_client import ScriptedClient
+    with without_dotenv(), patch("agents.support_agent.AsyncAnthropic", ScriptedClient), \
          patch("mcp.tool_manager.AsyncAnthropic", ScriptedClient), \
          patch("anthropic.AsyncAnthropic", ScriptedClient):
         yield
