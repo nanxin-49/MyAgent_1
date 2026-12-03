@@ -6,7 +6,7 @@
 
 1. 读用户当前请求和 `CLAUDE.md`，运行 `git status`、`git rev-parse HEAD`；保留未提交改动。
 2. 根据任务查看 [架构与代码地图](docs/architecture.md)、[运行](docs/operations.md)、[API](docs/api.md) 或 [测试](docs/testing.md)，不通读历史归档。
-3. `CARTCARE_PLAN.md` 暂留原历史任务定义/状态，H7-1/H7-2 仍待用户验收；不作为自动推进队列，不自行修改定义或置 done/cut。
+3. 历史任务定义和验收状态见 [归档索引](docs/evaluation.md)。当前工作以用户批准的任务为准。
 
 ## 项目与环境
 

@@ -29,11 +29,13 @@ Python 固定 3.12；Node 固定 24，无 npm 依赖和构建步骤。pytest 从
 
 ## 可重复的本机业务演示
 
-`uv run python scripts/start_demo.py --open-console` 默认使用 scripted SDK、实际 Redis/Chroma 与主线业务实现。无需 `.env` 或模型密钥；默认创建专属容器，正常退出清理。选择 11 个预设场景可检查回执与现有 Trace，审批场景可在商家端审核后回用户端恢复。详细启动、隔离与重置语义见 [运行说明](operations.md)。
+`uv run python scripts/start_demo.py --open-console --open-trace` 默认使用 scripted SDK、实际 Redis/Chroma 与主线业务实现。默认启动不需要 `.env` 或模型密钥。审批场景可在商家端审核后回客户原对话恢复。 [运行说明](operations.md)
 
 `test_scripted_demo.py` 验证脚本与 fixture 匹配、业务门控和服务所有权清理。Node 测试覆盖场景过滤、身份与会话隔离、草稿恢复、SSE 和错误反馈、业务卡片与 Checkpoint 恢复、商家审批和拒绝，以及开发者 Trace 的状态对照和授权。scripted 政策场景使用正式政策文本构造固定检索查询，用于检查检索和引用链路。
 
 真实模型须显式 `--mode real`。桌面验收覆盖 1280×800 和 1440×900 的客户、商家与开发者工作区。CI 运行 Python 和 Node 回归。浏览器联调使用单独启动的隔离实例，验证审批、拒绝、恢复以及 Trace 管理员权限。
+
+退款核心验收使用脚本 SDK、真实 Redis/Chroma 和模拟商城。核对小额直接退款、大额批准与拒绝、同幂等键提交、重复审核与恢复、身份与审核范围、进程中断。批准后同一动作只执行一次，Checkpoint 结果只写回原会话一次。拒绝后执行次数为零，拒绝原因在查看和恢复时一致。已派发但回执未知的动作应进入明确失败状态，避免自动重放。真实 API 验收独立授权、计量和报告。
 
 ## 真实服务（opt-in）
 
