@@ -27,7 +27,6 @@ evaluation/
 wiki/
 AGENTS.md
 CLAUDE.md
-CARTCARE_PLAN.md
 
 config/grafana/
 config/nginx/ssl/

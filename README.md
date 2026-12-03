@@ -28,17 +28,7 @@ uv run python scripts/start_demo.py --open-console --open-trace
 - Trace、输出一致性检查与 SSE 展示实际进度和逐动作回执。
 - 用户端与商家端调用同一套 API；官方 MCP SDK 网关保持独立环境。
 
-```mermaid
-flowchart LR
-    Client --> API[FastAPI + Principal]
-    API --> Memory[Redis / Chroma Memory]
-    Memory --> Agent[Single Support Agent]
-    Agent --> Tools[Tool Contract / Runtime]
-    Tools --> RAG[Versioned knowledge]
-    Tools --> Providers[Business facts]
-    Tools --> Actions[Policy / HITL / ActionService]
-    Agent --> Output[Consistency / Trace / SSE]
-```
+完整架构图与代码地图见 [系统架构](docs/architecture.md)。
 
 ## 验证
 
@@ -59,7 +49,7 @@ git diff --check
 
 | 文档 | 内容 |
 | --- | --- |
-| [架构](docs/architecture.md) | 调用路径、模块职责、业务边界与恢复 |
+| [架构](docs/architecture.md) | 核心架构图、调用路径、业务边界与恢复 |
 | [运行与部署](docs/operations.md) | 本机 Demo、Docker、配置与故障处理 |
 | [API](docs/api.md) | 权限、核心端点与回执 |
 | [MCP 接入](docs/mcp-integration.md) | 独立 SDK 网关 |
@@ -67,4 +57,4 @@ git diff --check
 | [测试](docs/testing.md) | 回归矩阵、真实服务与验证边界 |
 | [限制](docs/limitations.md) | 当前承诺与已知缺口 |
 
-贡献前阅读 [AGENTS.md](AGENTS.md) 的项目地图与 [CLAUDE.md](CLAUDE.md) 的协作规则。`CARTCARE_PLAN.md` 保留历史任务定义/状态，不是当前自动执行队列。
+贡献前阅读 [AGENTS.md](AGENTS.md) 的项目地图与 [CLAUDE.md](CLAUDE.md) 的协作规则。

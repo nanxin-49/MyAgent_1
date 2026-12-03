@@ -81,9 +81,9 @@ for (;;) {
 
 ## Demo UI
 
-`/demo` 页面新增「流式进度（/chat/stream）」勾选：勾上后发送走 `streamRequest`，进度帧逐条渲染在 `#stream-progress` 面板，`final` 到达后再照旧查询 Trace 并渲染完整卡片。`answer` 帧只显示「回答已生成（已通过一致性检查）」，**不把正文提前塞进进度区**——否则又变成"先展示再撤回"。
+`/demo` 启用流式进度时，`customer.js` 通过 `streamChat` 发送到 `/chat/stream`。工具和审批帧更新当前会话的业务进度，`answer` 帧将提示更新为「正在确认回复」。收到 `final` 后显示答复和动作回执。开发者凭管理员身份在 `/dev/trace` 按 Request ID 查看执行明细。
 
-`demo/static/app/core.js` 导出 `parseSseFrames` / `progressLine`（经 `CartCareDemo` 暴露），供 `tests/demo_ui.test.cjs` 用假 DOM 验证；其中一条用例把 `tests/fixtures/stream_events.json` 中从历史录制抽取的最小契约帧按 37 字符切块喂进解析器，确认分块边界不会丢帧。
+`demo/static/app/core.js` 提供 `parseSseFrames` 与 `streamChat`，供 `tests/demo_ui.test.cjs` 验证 SSE 分块解析和最终结果。
 
 ## 验证
 

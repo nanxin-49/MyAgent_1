@@ -2,16 +2,71 @@
 
 ## 请求与执行
 
-```text
-POST /chat 或 /chat/stream
-  → AuthAdapter → 服务端 Principal
-  → MemoryManager.get_context（Redis 工作记忆 + Chroma 过滤后的长期记录）
-  → SupportRuntime.run → 每请求一个 SingleSupportAgent
-      → 明确转人工 / 整条越界的确定性门控
-      → BaseAgent 模型与工具循环
-          → Tool Contract → RAG / Providers / ActionService / HandoffService
-      → Output Consistency / 提示词回声检查 / 逐动作回执
-  → Memory 回写 + Trace → JSON 或 SSE
+```mermaid
+flowchart TB
+    subgraph Entry["桌面界面与外部接入"]
+        Customer["客户 /demo"]
+        Merchant["商家 /console"]
+        Developer["开发者 /dev/trace"]
+        Gateway["独立 MCP SDK 网关"]
+    end
+    API["FastAPI · AuthAdapter · 服务端 Principal"]
+    Customer -->|聊天、查询进展、恢复| API
+    Merchant -->|队列、批准、拒绝| API
+    Developer -->|Trace 查询| API
+    Gateway -->|受限 HTTP 工具桥| API
+
+    subgraph Runtime["单客服 Agent 与 Harness"]
+        Memory["MemoryManager<br/>读取上下文，写回已完成轮次"]
+        Agent["SupportRuntime · SingleSupportAgent<br/>确定性门控、工具循环与运行预算"]
+        Model["模型适配层<br/>Anthropic 兼容 API 或 Demo 脚本 SDK"]
+        Tools["Tool Contract<br/>参数校验、风险等级、超时与错误"]
+        Output["输出检查<br/>核对动作回执、处理引用"]
+        Reply["客户响应 · JSON 或 SSE"]
+        Memory --> Agent
+        Agent <-->|请求和响应| Model
+        Agent <-->|工具请求和结果| Tools
+        Agent --> Output --> Reply
+        Output -.-> Memory
+    end
+    API -->|聊天| Memory
+    API -->|MCP 工具调用| Tools
+    API -->|授权的审批操作| Actions
+    API -->|原客户恢复| Checkpoint
+    API -->|管理员查询| Trace
+
+    subgraph Business["查询、审批与执行"]
+        RAG["RAG<br/>FAQ、政策与引用"]
+        Provider["业务 Provider<br/>订单、物流、库存、退款与归属"]
+        Actions["ActionService · PolicyEngine<br/>资格、金额、权限、幂等与人工审批"]
+        Executor["ActionExecutor<br/>执行退款或取消，返回执行回执"]
+        Checkpoint["Checkpoint 恢复<br/>核对审批状态并写回原会话"]
+        Handoff["HandoffService<br/>进程内模拟交接"]
+        Store["进程内模拟商城<br/>查询与写操作共享状态"]
+        Actions -->|核对实时业务事实| Provider
+        Actions -->|策略放行或审批后执行| Executor
+        Provider -->|读取| Store
+        Executor -->|更新| Store
+        Checkpoint -->|恢复或核对回执| Actions
+    end
+    Tools --> RAG
+    Tools --> Provider
+    Tools --> Actions
+    Tools --> Handoff
+    Agent -.-> Handoff
+    Checkpoint -->|幂等写回| Memory
+
+    subgraph Data["存储与观测"]
+        Redis[("Redis<br/>工作记忆、摘要、动作与检查点")]
+        Chroma[("Chroma HTTP<br/>知识和长期记忆使用各自集合")]
+        Trace["Trace · Request ID<br/>步骤、工具、Policy、用量与延迟<br/>进程内有界缓存"]
+    end
+    Memory <-->|会话与摘要| Redis
+    Memory <-->|长期记忆| Chroma
+    RAG -->|知识检索| Chroma
+    Actions <-->|动作和执行回执| Redis
+    Checkpoint <-->|检查点和恢复回执| Redis
+    Agent -.-> Trace
 ```
 
 生产入口不经过独立意图分类、specialist dispatch、Composer 或多 Agent 调度。默认最多 3 轮 Tool Calling，并执行步数/token/重复调用/单步超时约束。`core/harness.py` 的生产构造拒绝关闭护栏；组件开关只用于隔离测试。
@@ -37,7 +92,7 @@ POST /chat 或 /chat/stream
 | `core/output_consistency.py`、`core/content_guard.py` | 成功宣称与回执比对、指令注入与回声检查 |
 | `core/step_trace.py`、`core/model_observation.py` | 安全步骤摘要、usage、延迟与错误观测 |
 | `core/stream_events.py`、`monitor/` | SSE 进度与运行监控；单 Agent 路由指标 N/A |
-| `demo/static/app/` | 原生 JS，共用 `core.js`；用户端 `customer.js`，商家端 `console.js` |
+| `demo/static/app/` | `core.js` 提供共享 API 和 SSE 解析。三个工作区分别用 `customer.js`、`console.js`、`trace.js` |
 | `scripts/`、`demo/*.py` | 本机启动、临时身份和两套仍在使用的演示 fixture/预检入口 |
 | `skills/` | 解释和参数收集指导，不替代事实、Policy 或审批 |
 | `tests/support/`、`tests/fixtures/` | 主线独立假模型、隔离业务状态与最小契约输入 |

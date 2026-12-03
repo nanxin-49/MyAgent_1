@@ -20,4 +20,6 @@
 
 归档不保证外部模型/服务仍可获得，也不代表已重新复现旧实验。复现须恢复独立版本和依赖，在隔离状态中运行；真实模型另需授权与预算，新结果写新目录，禁止覆盖旧证据。不同版本的测试与 import 路径不要混用。
 
-`CARTCARE_PLAN.md` 暂留历史任务定义及状态，H7-1/H7-2 的用户验收状态未被整理工作更改。当前工作仅按用户明确批准的范围推进。
+## 历史任务计划归档
+
+原 `CARTCARE_PLAN.md` 与旧版 SSE 协议文档存于维护者本机的 `CartCare-archives/main-docs-20261203/source-before-doc-cleanup.zip`，同目录记录来源提交与 SHA-256。归档时 H7-1、H7-2 均为 `verify`，仍待用户验收。当前 SSE 契约见 [流式协议](streaming-protocol.md)。
