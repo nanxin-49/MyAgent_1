@@ -9,8 +9,8 @@ CartCare 将模型工具调用与确定性业务控制接成同一条链路：�
 需要 Python 3.12、uv、Docker；Node 24 用于前端测试。依赖以 `pyproject.toml` 与 `uv.lock` 为准。
 
 ```bash
-uv sync --locked --dev
-uv run python scripts/start_demo.py --open-console
+uv sync --locked --dev --python 3.12
+uv run python scripts/start_demo.py --open-console --open-trace
 ```
 
 默认是无密钥的 **scripted 模式**。预设脚本生成模型工具请求，再由实际 Agent Runtime、Provider、Policy、Redis 与 Chroma 执行。此模式用于验证应用链路。用户端从五组演示场景选择预设输入。
